@@ -1,0 +1,153 @@
+import type { PricePoint } from "../types/etf";
+import type { PeaPosition } from "./boursobank-export";
+
+/** Contenu du PEA à une date donnée : un export importé. */
+export interface PeaSnapshot {
+  /** Date ISO de l'export */
+  date: string;
+  positions: PeaPosition[];
+}
+
+export interface PeaTotals {
+  amount: number;
+  cost: number;
+  gain: number;
+  /** Plus-value rapportée au montant investi (0.12 = +12 %) */
+  gainRate: number;
+}
+
+/** Montant investi sur une ligne. Plus précis que quantité × prix de revient, tous deux arrondis dans l'export. */
+export function positionCost(p: PeaPosition): number {
+  return p.amount - p.gain;
+}
+
+export function computeTotals(positions: PeaPosition[]): PeaTotals {
+  const amount = positions.reduce((s, p) => s + p.amount, 0);
+  const gain = positions.reduce((s, p) => s + p.gain, 0);
+  const cost = amount - gain;
+  return { amount, cost, gain, gainRate: cost > 0 ? gain / cost : 0 };
+}
+
+/** Ajoute un export, en remplaçant celui du même jour s'il existe. */
+export function addSnapshot(snapshots: PeaSnapshot[], added: PeaSnapshot): PeaSnapshot[] {
+  const day = (s: PeaSnapshot) => new Date(s.date).toDateString();
+  return [...snapshots.filter((s) => day(s) !== day(added)), added].sort((a, b) =>
+    a.date.localeCompare(b.date),
+  );
+}
+
+export interface PeaChange {
+  isin: string;
+  name: string;
+  /** Parts achetées (> 0) ou vendues (< 0) entre les deux exports */
+  quantity: number;
+  /** Prix moyen des achats, déduit de la hausse du montant investi. null pour une vente. */
+  unitPrice: number | null;
+}
+
+/** Achats et ventes déduits de deux exports successifs. */
+export function diffSnapshots(before: PeaSnapshot, after: PeaSnapshot): PeaChange[] {
+  const previous = new Map(before.positions.map((p) => [p.isin, p]));
+  const current = new Map(after.positions.map((p) => [p.isin, p]));
+  const changes: PeaChange[] = [];
+
+  for (const isin of new Set([...current.keys(), ...previous.keys()])) {
+    const a = previous.get(isin);
+    const b = current.get(isin);
+    const quantity = (b?.quantity ?? 0) - (a?.quantity ?? 0);
+    // Les quantités de l'export sont arrondies au centième
+    if (Math.abs(quantity) < 0.015) continue;
+
+    const costChange = (b ? positionCost(b) : 0) - (a ? positionCost(a) : 0);
+    changes.push({
+      isin,
+      name: (b ?? a)!.name,
+      quantity,
+      unitPrice: quantity > 0 ? costChange / quantity : null,
+    });
+  }
+  return changes;
+}
+
+/** Répartition cible : pourcentage par ISIN. */
+export type PeaTarget = Record<string, number>;
+
+export interface AllocationRow {
+  isin: string;
+  name: string;
+  amount: number;
+  /** Poids réel en % */
+  weight: number;
+  /** Poids cible en % */
+  target: number;
+  /** Montant actuel moins montant cible, en euros */
+  gap: number;
+}
+
+export function computeAllocation(
+  positions: PeaPosition[],
+  target: PeaTarget,
+  targetNames: Record<string, string>,
+): AllocationRow[] {
+  const total = positions.reduce((s, p) => s + p.amount, 0);
+  const held = new Map(positions.map((p) => [p.isin, p]));
+  const isins = new Set([
+    ...held.keys(),
+    ...Object.keys(target).filter((isin) => target[isin] > 0),
+  ]);
+
+  return [...isins]
+    .map((isin) => {
+      const amount = held.get(isin)?.amount ?? 0;
+      const targetWeight = target[isin] ?? 0;
+      return {
+        isin,
+        name: held.get(isin)?.name ?? targetNames[isin] ?? isin,
+        amount,
+        weight: total > 0 ? (amount / total) * 100 : 0,
+        target: targetWeight,
+        gap: amount - (total * targetWeight) / 100,
+      };
+    })
+    .sort((a, b) => b.amount - a.amount || b.target - a.target);
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Vérifie que l'historique trouvé par ISIN est bien celui du titre détenu :
+ * son cours autour de la date de l'export doit être proche de celui de l'export.
+ * Évite d'afficher une autre part ou une autre devise.
+ */
+export function historyMatches(
+  position: PeaPosition,
+  snapshotDate: string,
+  prices: PricePoint[],
+): boolean {
+  const day = snapshotDate.slice(0, 10);
+  const nearest = prices.filter((p) => p.date <= day).at(-1);
+  if (!nearest) return false;
+  if (Date.parse(day) - Date.parse(nearest.date) > 10 * DAY_MS) return false;
+  return Math.abs(nearest.close / position.lastPrice - 1) <= 0.05;
+}
+
+/** Valeur du PEA aux derniers cours connus. Garde le cours de l'export pour les titres sans cours plus récent. */
+export function estimateLatestValue(
+  snapshot: PeaSnapshot,
+  histories: Record<string, PricePoint[]>,
+): { amount: number; date: string } {
+  const exportDay = snapshot.date.slice(0, 10);
+  let date = exportDay;
+  let amount = 0;
+
+  for (const p of snapshot.positions) {
+    const last = histories[p.isin]?.at(-1);
+    if (last && last.date > exportDay) {
+      amount += p.amount * (last.close / p.lastPrice);
+      if (last.date > date) date = last.date;
+    } else {
+      amount += p.amount;
+    }
+  }
+  return { amount, date };
+}
