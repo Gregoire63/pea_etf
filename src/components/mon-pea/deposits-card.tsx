@@ -14,7 +14,9 @@ export function DepositsCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Plafond de versements</CardTitle>
+        <CardTitle>
+          <h2>Plafond de versements</h2>
+        </CardTitle>
         <p className="text-sm text-muted-foreground">
           L&apos;export ne donne pas le total de vos versements. Recopiez-le depuis BoursoBank.
         </p>

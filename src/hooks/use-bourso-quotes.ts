@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRefresh } from "@/hooks/use-refresh";
 import type { BoursobankData } from "@/lib/boursobank";
 
 export interface BoursoQuote {
@@ -15,9 +16,12 @@ export interface BoursoQuote {
 /** Cours et frais par symbole. null : fiche indisponible. Absent : en cours de chargement. */
 export type BoursoQuotes = Record<string, BoursoQuote | null>;
 
-/** `tickers` : symboles Euronext Paris, dans un tableau stable (constante ou useMemo). */
+const EVERY_MS = 5 * 60 * 1000;
+
+/** Relus toutes les 5 minutes pendant la séance. `tickers` : symboles Euronext Paris, dans un tableau stable (constante ou useMemo). */
 export function useBoursoQuotes(tickers: readonly string[]): BoursoQuotes {
   const [quotes, setQuotes] = useState<BoursoQuotes>({});
+  const tick = useRefresh(EVERY_MS);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -36,11 +40,11 @@ export function useBoursoQuotes(tickers: readonly string[]): BoursoQuotes {
         )
         .catch(() => null)
         .then((quote) => {
-          if (!controller.signal.aborted) setQuotes((q) => ({ ...q, [ticker]: quote }));
+          if (!controller.signal.aborted) setQuotes((q) => ({ ...q, [ticker]: quote ?? q[ticker] ?? null }));
         });
     }
     return () => controller.abort();
-  }, [tickers]);
+  }, [tickers, tick]);
 
   return quotes;
 }

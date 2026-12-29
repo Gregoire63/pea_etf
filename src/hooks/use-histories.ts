@@ -9,6 +9,8 @@ export type Histories = Record<string, PricePoint[] | null>;
 
 /** Charge les cours des titres détenus. Seuls les codes ISIN sont envoyés au serveur. */
 export function useHistories(snapshot: PeaSnapshot) {
+  /** Symbole à Paris par ISIN, sans le suffixe de Yahoo : CW8 */
+  const [tickers, setTickers] = useState<Record<string, string>>({});
   const [histories, setHistories] = useState<Histories>({});
   /** Un cours n'a pas répondu, sans qu'on sache s'il existe */
   const [failed, setFailed] = useState(false);
@@ -24,9 +26,13 @@ export function useHistories(snapshot: PeaSnapshot) {
           if (res.status === 404) return null; // aucun cours en euros pour ce titre
           throw new Error(`HTTP ${res.status}`);
         })
-        .then((body: { prices: PricePoint[] } | null) =>
-          body && historyMatches(position, snapshot.date, body.prices) ? body.prices : null,
-        )
+        .then((body: { symbol: string; prices: PricePoint[] } | null) => {
+          if (!body || !historyMatches(position, snapshot.date, body.prices)) return null;
+          if (!controller.signal.aborted && body.symbol.endsWith(".PA")) {
+            setTickers((t) => ({ ...t, [position.isin]: body.symbol.slice(0, -3) }));
+          }
+          return body.prices;
+        })
         .catch(() => {
           if (!controller.signal.aborted) setFailed(true);
           return null;
@@ -45,5 +51,5 @@ export function useHistories(snapshot: PeaSnapshot) {
     setAttempt((n) => n + 1);
   }, []);
 
-  return { histories, failed, retry };
+  return { histories, tickers, failed, retry };
 }

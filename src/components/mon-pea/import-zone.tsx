@@ -5,12 +5,12 @@ import { FileUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { dateFromFileName, parsePositionsCsv } from "@/lib/boursobank-export";
 import { createBackup, parseBackup, restoreBackup } from "@/lib/pea-backup";
+import type { ImportResult } from "@/hooks/use-snapshots";
 import type { PeaSnapshot } from "@/lib/pea-holdings";
 import { cn } from "@/lib/utils";
 
 interface Props {
-  /** Renvoie false si le navigateur n'a pas pu enregistrer l'export */
-  onImport: (snapshot: PeaSnapshot) => boolean;
+  onImport: (snapshot: PeaSnapshot) => ImportResult;
   compact?: boolean;
 }
 
@@ -18,9 +18,12 @@ export function ImportZone({ onImport, compact = false }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
 
   async function importFile(file: File | undefined) {
     if (!file) return;
+    setSaved(false);
+    setError(null);
     try {
       const text = await file.text();
       const backup = parseBackup(text);
@@ -34,8 +37,11 @@ export function ImportZone({ onImport, compact = false }: Props) {
       }
       const positions = parsePositionsCsv(text);
       const date = dateFromFileName(file.name) ?? new Date(file.lastModified);
-      const saved = onImport({ date: date.toISOString(), positions });
-      setError(saved ? null : "Votre navigateur refuse d'enregistrer l'export (navigation privée ?).");
+      const result = onImport({ date: date.toISOString(), positions });
+      setSaved(result === "saved");
+      if (result === "refused") {
+        setError("Votre navigateur refuse d'enregistrer l'export (navigation privée ?).");
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Fichier illisible.");
     }
@@ -93,6 +99,11 @@ export function ImportZone({ onImport, compact = false }: Props) {
           }}
         />
       </div>
+      {saved && (
+        <p role="status" className="mt-3 text-sm font-medium">
+          Positions mises à jour.
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-3 text-sm text-destructive">
           {error}

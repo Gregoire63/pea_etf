@@ -12,9 +12,8 @@ import {
   YAxis,
 } from "recharts";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PeaPosition } from "@/lib/boursobank-export";
-import { fmtDay, fmtPrice, fmtSignedRate, shortName } from "@/lib/pea-format";
+import { fmtDay, fmtPrice } from "@/lib/pea-format";
 import type { PricePoint } from "@/types/etf";
 
 const PERIODS = [
@@ -41,44 +40,30 @@ export function PositionChart({ position, prices }: Props) {
     return prices?.filter((p) => p.date >= from) ?? [];
   }, [prices, months]);
 
-  const gap = position.lastPrice / position.buyingPrice - 1;
+  if (prices === undefined) return <div className="h-[280px] animate-pulse rounded-lg bg-muted" />;
+  if (visible.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">Aucun historique de cours fiable pour ce titre.</p>
+    );
+  }
 
   return (
-    <Card>
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:justify-between">
-        <div className="space-y-2">
-          <CardTitle>{shortName(position.name)}</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Dernier cours : {fmtPrice(position.lastPrice)}, soit {fmtSignedRate(gap)} par
-            rapport à votre prix de revient moyen.
-          </p>
-        </div>
-        <div className="flex shrink-0 gap-1" role="group" aria-label="Période affichée">
-          {PERIODS.map((p) => (
-            <Button
-              key={p.months}
-              size="sm"
-              variant={p.months === months ? "secondary" : "ghost"}
-              aria-pressed={p.months === months}
-              onClick={() => setMonths(p.months)}
-            >
-              {p.label}
-            </Button>
-          ))}
-        </div>
-      </CardHeader>
-      <CardContent>
-        {prices === undefined ? (
-          <div className="h-[280px] animate-pulse rounded-lg bg-muted" />
-        ) : visible.length === 0 ? (
-          <p className="flex h-[280px] items-center justify-center text-center text-sm text-muted-foreground">
-            Aucun historique de cours fiable pour ce titre.
-          </p>
-        ) : (
-          <PriceLine prices={visible} buyingPrice={position.buyingPrice} />
-        )}
-      </CardContent>
-    </Card>
+    <div className="space-y-2">
+      <div className="flex gap-1" role="group" aria-label="Période affichée">
+        {PERIODS.map((p) => (
+          <Button
+            key={p.months}
+            variant={p.months === months ? "secondary" : "ghost"}
+            className="h-11 sm:h-9"
+            aria-pressed={p.months === months}
+            onClick={() => setMonths(p.months)}
+          >
+            {p.label}
+          </Button>
+        ))}
+      </div>
+      <PriceLine prices={visible} buyingPrice={position.buyingPrice} />
+    </div>
   );
 }
 

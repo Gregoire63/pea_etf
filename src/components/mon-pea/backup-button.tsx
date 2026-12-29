@@ -17,7 +17,7 @@ export function BackupButton() {
   }
 
   return (
-    <Button variant="outline" size="sm" onClick={download}>
+    <Button variant="outline" className="h-11 sm:h-9" onClick={download}>
       Sauvegarder
     </Button>
   );
