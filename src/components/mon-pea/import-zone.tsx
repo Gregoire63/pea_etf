@@ -1,0 +1,91 @@
+"use client";
+
+import { useRef, useState, type DragEvent } from "react";
+import { FileUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { dateFromFileName, parsePositionsCsv } from "@/lib/boursobank-export";
+import type { PeaSnapshot } from "@/lib/pea-holdings";
+import { cn } from "@/lib/utils";
+
+interface Props {
+  /** Renvoie false si le navigateur n'a pas pu enregistrer l'export */
+  onImport: (snapshot: PeaSnapshot) => boolean;
+  compact?: boolean;
+}
+
+export function ImportZone({ onImport, compact = false }: Props) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function importFile(file: File | undefined) {
+    if (!file) return;
+    try {
+      const positions = parsePositionsCsv(await file.text());
+      const date = dateFromFileName(file.name) ?? new Date(file.lastModified);
+      const saved = onImport({ date: date.toISOString(), positions });
+      setError(saved ? null : "Votre navigateur refuse d'enregistrer l'export (navigation privée ?).");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Fichier illisible.");
+    }
+  }
+
+  function onDrop(e: DragEvent) {
+    e.preventDefault();
+    setDragging(false);
+    void importFile(e.dataTransfer.files[0]);
+  }
+
+  return (
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={onDrop}
+      className={cn(
+        "rounded-xl border border-dashed bg-card p-6 transition-colors",
+        dragging && "border-primary bg-accent",
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="max-w-prose space-y-1">
+          <h2 className="font-semibold">
+            {compact ? "Mettre à jour avec un nouvel export" : "Importez vos positions"}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Sur BoursoBank, ouvrez votre PEA, onglet Positions, puis « Exporter en CSV ». Glissez le
+            fichier ici ou choisissez-le.
+          </p>
+          {!compact && (
+            <p className="text-sm text-muted-foreground">
+              Vos quantités et vos montants restent dans ce navigateur. Seuls les codes ISIN sont
+              envoyés, pour récupérer les cours.
+            </p>
+          )}
+        </div>
+        <Button variant={compact ? "outline" : "default"} onClick={() => inputRef.current?.click()}>
+          <FileUp />
+          Choisir le fichier CSV
+        </Button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept=".csv,text/csv"
+          aria-label="Export CSV des positions BoursoBank"
+          className="hidden"
+          onChange={(e) => {
+            void importFile(e.target.files?.[0]);
+            e.target.value = ""; // permet de rechoisir le même fichier
+          }}
+        />
+      </div>
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
