@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { useBoursoQuotes, type BoursoQuote, type BoursoQuotes } from "@/hooks/use-bourso-quotes";
 import { useLocalStore } from "@/hooks/use-local-store";
 import { OrderSteps } from "@/components/mon-pea/order-steps";
+import { RecordOrder } from "@/components/mon-pea/record-order";
 import { WhenToBuy } from "@/components/mon-pea/when-to-buy";
 import type { PeaPosition } from "@/lib/boursobank-export";
 import { estimateTradeFee, getBrokerById, getEffectiveMinOrder } from "@/lib/brokers";
@@ -15,7 +16,12 @@ import { computeBuyList, type BuyOrder } from "@/lib/buy-list";
 import type { MarketState } from "@/lib/market-state";
 import { PEA_INDICES, cheapestEtf, type PeaEtf, type PeaIndex } from "@/lib/pea-etfs";
 import { fmtAmount, fmtDay, fmtPrice, fmtShares, fmtWeight, shortName } from "@/lib/pea-format";
-import { computeAllocation, type AllocationRow, type PeaTarget } from "@/lib/pea-holdings";
+import {
+  computeAllocation,
+  type AllocationRow,
+  type PeaTarget,
+  type Purchase,
+} from "@/lib/pea-holdings";
 import {
   DEFAULT_TARGET,
   NO_TARGET_ETFS,
@@ -83,11 +89,17 @@ export function BuyCard({
   positions,
   market,
   exportDate,
+  onRecord,
+  onRetry,
 }: {
   positions: PeaPosition[];
   market: MarketState | null;
   /** Absente si aucun export n'est importé : le PEA est alors supposé vide */
   exportDate?: string;
+  /** Ajoute les achats aux positions. `left` : somme non dépensée. Absent pendant le chargement des cours. */
+  onRecord?: (purchases: Purchase[], left: number) => void;
+  /** Recharge les cours, présent si l'un d'eux n'a pas répondu */
+  onRetry?: () => void;
 }) {
   const { value: budget, save: saveBudget } = useLocalStore("pea_budget", 0);
   const { value: saved, save: saveTarget } = useLocalStore<PeaTarget | null>(TARGET_KEY, null);
@@ -168,14 +180,16 @@ export function BuyCard({
             positions={positions}
             indices={indices}
             quotes={quotes}
+            exportDate={exportDate}
+            onRecord={onRecord}
+            onRetry={onRetry}
           />
         ) : null}
 
         <p className="text-xs text-muted-foreground">
           L&apos;app applique votre cible, ce n&apos;est pas un conseil.{" "}
-          {exportDate && `Calcul à partir de votre export du ${fmtDay(exportDate)}. `}
-          Frais et minimum par ordre de BoursoBank. Après vos achats, importez un nouvel export pour
-          que le prochain calcul soit juste.
+          {exportDate && `Calcul à partir de vos positions du ${fmtDay(exportDate)}. `}
+          Frais et minimum par ordre de BoursoBank.
         </p>
       </CardContent>
     </Card>
@@ -188,12 +202,18 @@ function Orders({
   positions,
   indices,
   quotes,
+  exportDate,
+  onRecord,
+  onRetry,
 }: {
   budget: number;
   rows: AllocationRow[];
   positions: PeaPosition[];
   indices: PeaIndex[];
   quotes: BoursoQuotes;
+  exportDate?: string;
+  onRecord?: (purchases: Purchase[], left: number) => void;
+  onRetry?: () => void;
 }) {
   if (indices.some((g) => g.etfs.some((e) => quotes[e.ticker] === undefined))) {
     return <div className="h-24 animate-pulse rounded-lg bg-muted" />;
@@ -244,6 +264,19 @@ function Orders({
             : `Il faut au moins ${fmtAmount(Math.ceil(minBudget))} pour passer un ordre : BoursoBank demande ${MIN_ORDER} € minimum par achat. Gardez la somme pour le prochain versement.`}
         </p>
       )}
+      <RecordOrder
+        lines={orders.map(({ line: { etf }, quantity }) => ({
+          isin: etf.isin,
+          name: etf.name,
+          quantity,
+          price: etf.price,
+          free: etf.free,
+        }))}
+        budget={budget}
+        exportDate={exportDate}
+        onRecord={onRecord}
+        onRetry={onRetry}
+      />
       {rejected.length > 0 && (
         <p className="text-sm">
           À remplacer dans <a href="#cible" className="underline underline-offset-4">votre cible</a>{" "}

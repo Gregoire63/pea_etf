@@ -5,7 +5,8 @@ import { BrokerComparisonTable } from "@/components/compare/broker-comparison-ta
 import type { EtfRankedEntry } from "@/types/etf";
 import type { Metadata } from "next";
 
-export const revalidate = 3600;
+// Le classement vient du cache durable (etf-data.ts) : pas de page figée à renouveler
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Comparer ETF & Courtiers PEA",

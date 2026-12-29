@@ -1,6 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
@@ -26,7 +28,9 @@ import {
 export function AllocationCard({ positions }: { positions: PeaPosition[] }) {
   const { value: target = DEFAULT_TARGET, save } = useLocalStore(TARGET_KEY, DEFAULT_TARGET);
   const { value: extras = NO_TARGET_ETFS } = useLocalStore(TARGET_ETFS_KEY, NO_TARGET_ETFS);
+  const [showAll, setShowAll] = useState(false);
   const rows = computeAllocation(positions, target, indicesWith(extras));
+  const unused = rows.filter((r) => r.amount === 0 && r.target === 0);
   const hasPositions = positions.length > 0;
   const targetTotal = rows.reduce((s, r) => s + r.target, 0);
 
@@ -73,7 +77,7 @@ export function AllocationCard({ positions }: { positions: PeaPosition[] }) {
             </TableRow>
           </TableHeader>
           <TableBody className="tabular-nums">
-            {rows.map((r) => (
+            {(showAll ? rows : rows.filter((r) => !unused.includes(r))).map((r) => (
               <TableRow key={r.isin}>
                 <TableCell className="whitespace-normal font-medium" title={r.name}>
                   {shortName(r.name)}
@@ -105,6 +109,11 @@ export function AllocationCard({ positions }: { positions: PeaPosition[] }) {
             ))}
           </TableBody>
         </Table>
+        {!showAll && unused.length > 0 && (
+          <Button variant="outline" size="sm" onClick={() => setShowAll(true)}>
+            Ajouter un autre indice
+          </Button>
+        )}
         {(targetTotal !== 100 || hasPositions) && (
           <p className="text-sm text-muted-foreground">
             {targetTotal === 100

@@ -4,6 +4,7 @@ import { useRef, useState, type DragEvent } from "react";
 import { FileUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { dateFromFileName, parsePositionsCsv } from "@/lib/boursobank-export";
+import { createBackup, parseBackup, restoreBackup } from "@/lib/pea-backup";
 import type { PeaSnapshot } from "@/lib/pea-holdings";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +22,17 @@ export function ImportZone({ onImport, compact = false }: Props) {
   async function importFile(file: File | undefined) {
     if (!file) return;
     try {
-      const positions = parsePositionsCsv(await file.text());
+      const text = await file.text();
+      const backup = parseBackup(text);
+      if (backup) {
+        // Une cible ou un profil peuvent exister sans aucune position
+        const hasData = parseBackup(createBackup(localStorage)) !== null;
+        if (hasData && !window.confirm("Remplacer les données de cet appareil par cette sauvegarde ?")) return;
+        restoreBackup(localStorage, backup);
+        window.location.reload();
+        return;
+      }
+      const positions = parsePositionsCsv(text);
       const date = dateFromFileName(file.name) ?? new Date(file.lastModified);
       const saved = onImport({ date: date.toISOString(), positions });
       setError(saved ? null : "Votre navigateur refuse d'enregistrer l'export (navigation privée ?).");
@@ -56,7 +67,7 @@ export function ImportZone({ onImport, compact = false }: Props) {
           </h2>
           <p className="text-sm text-muted-foreground">
             Sur BoursoBank, ouvrez votre PEA, onglet Positions, puis « Exporter en CSV ». Glissez le
-            fichier ici ou choisissez-le.
+            fichier ici ou choisissez-le. Une sauvegarde de cette app marche aussi.
           </p>
           {!compact && (
             <p className="text-sm text-muted-foreground">
@@ -67,14 +78,14 @@ export function ImportZone({ onImport, compact = false }: Props) {
         </div>
         <Button variant={compact ? "outline" : "default"} onClick={() => inputRef.current?.click()}>
           <FileUp />
-          Choisir le fichier CSV
+          Choisir le fichier
         </Button>
         <input
           ref={inputRef}
           type="file"
           // Android range souvent les CSV sous un autre type que text/csv
-          accept=".csv,text/csv,text/comma-separated-values,application/csv,application/vnd.ms-excel"
-          aria-label="Export CSV des positions BoursoBank"
+          accept=".csv,text/csv,text/comma-separated-values,application/csv,application/vnd.ms-excel,.json,application/json"
+          aria-label="Export CSV des positions BoursoBank, ou sauvegarde de l'app"
           className="hidden"
           onChange={(e) => {
             void importFile(e.target.files?.[0]);

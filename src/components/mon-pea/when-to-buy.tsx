@@ -1,6 +1,10 @@
+"use client";
+
+import { useState } from "react";
 import { TrendingDown, TrendingUp } from "lucide-react";
+import { getTradingSession } from "@/lib/market-hours";
 import type { MarketState } from "@/lib/market-state";
-import { fmtAmount, fmtDay, fmtPrice, fmtWeight } from "@/lib/pea-format";
+import { fmtAmount, fmtDay, fmtPrice, fmtWeekday, fmtWeight } from "@/lib/pea-format";
 
 /**
  * Perte moyenne à attendre pendant le mois en marché haussier, sur le MSCI World et le S&P 500.
@@ -21,10 +25,13 @@ export function WhenToBuy({
 }) {
   if (!market) {
     return (
-      <p className="rounded-lg border p-4 text-sm">
-        <span className="font-semibold">Quand : dès que l&apos;argent est sur le PEA.</span> Le mode
-        du marché s&apos;affiche quand les cours sont disponibles.
-      </p>
+      <div className="space-y-2 rounded-lg border p-4 text-sm">
+        <p>
+          <span className="font-semibold">Quand : dès que l&apos;argent est sur le PEA.</span> Le
+          mode du marché s&apos;affiche quand les cours sont disponibles.
+        </p>
+        <Session />
+      </div>
     );
   }
 
@@ -55,6 +62,7 @@ export function WhenToBuy({
             ` Si la baisse vous inquiète, faites ${split} achats de ${fmtAmount(Math.floor(budget / split))}, un par semaine : en moyenne, le résultat est proche.`}
         </p>
       )}
+      <Session />
       <p className="text-muted-foreground">
         Au {fmtDay(market.date)}, le MSCI World est {fmtWeight(Math.abs(market.fromAverage) * 100)}{" "}
         {bull ? "au-dessus" : "en dessous"} de sa moyenne sur 200 jours
@@ -63,5 +71,20 @@ export function WhenToBuy({
           : ` et ${fmtWeight(-market.fromHigh * 100)} sous son plus haut d'un an.`}
       </p>
     </div>
+  );
+}
+
+/** Prochain moment où passer l'ordre, selon les horaires de la Bourse de Paris. */
+function Session() {
+  const [{ open, day, half }] = useState(() => getTradingSession(new Date()));
+  const when = open ? "aujourd'hui" : fmtWeekday(day);
+
+  return (
+    <p>
+      <strong>Quand passer l&apos;ordre : {when}</strong>
+      {half
+        ? ", le matin : la Bourse ferme plus tôt ce jour-là."
+        : ", de préférence entre 15\u00a0h\u00a030 et 17\u00a0h\u00a030. New York est alors ouverte aussi, et l'écart entre prix d'achat et prix de vente est en général plus faible."}
+    </p>
   );
 }

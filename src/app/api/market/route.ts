@@ -26,7 +26,7 @@ const INDICES = [
   { symbol: "^STOXX50E", label: "Euro Stoxx 50", currency: "EUR", type: "index" as const },
   { symbol: "^NDX", label: "Nasdaq 100", currency: "USD", type: "index" as const },
   // ETFs PEA de référence
-  { symbol: "LCWD.PA", label: "MSCI World", currency: "EUR", type: "etf" as const },
+  { symbol: "DCAM.PA", label: "MSCI World", currency: "EUR", type: "etf" as const },
   { symbol: "PAEEM.PA", label: "Emerging Mkts", currency: "EUR", type: "etf" as const },
   // Devises
   { symbol: "EURUSD=X", label: "EUR/USD", currency: "", type: "currency" as const },

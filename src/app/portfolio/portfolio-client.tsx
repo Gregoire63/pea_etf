@@ -246,7 +246,7 @@ function ProfileForm({
 
       <p className="flex items-center gap-1 text-xs text-muted-foreground">
         <Info className="h-3 w-3 shrink-0" />
-        Données sauvegardées uniquement dans la session de votre navigateur.
+        Ces données restent sur cet appareil.
       </p>
     </form>
   );

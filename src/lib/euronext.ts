@@ -24,7 +24,14 @@ export interface EuronextRawEtf {
 // Euronext DataTables API
 // ─────────────────────────────────────────────────────────────────────────────
 
-const EURONEXT_URL = "https://live.euronext.com/en/pd/data/track";
+// Source de la page publique https://live.euronext.com/en/products/etfs/list
+// Sans filtre, elle liste aussi les ETC et ETN (crypto, matières premières).
+const EURONEXT_URL =
+  "https://live.euronext.com/en/product_directory/data/etf-all-markets?" +
+  new URLSearchParams({
+    mics: "XPAR",
+    productType: "ETF,ACTIVE ETF,STRUCTURED ETF",
+  });
 
 const EURONEXT_HEADERS: Record<string, string> = {
   "User-Agent":
@@ -35,50 +42,74 @@ const EURONEXT_HEADERS: Record<string, string> = {
   Referer: "https://live.euronext.com/en/products/etfs/list",
 };
 
+interface EuronextPage {
+  iTotalRecords: number;
+  aaData: string[][];
+}
+
+async function fetchEuronextPage(
+  start: number,
+  length: number,
+): Promise<EuronextPage> {
+  const res = await fetch(EURONEXT_URL, {
+    method: "POST",
+    headers: EURONEXT_HEADERS,
+    body: new URLSearchParams({
+      iDisplayStart: String(start),
+      iDisplayLength: String(length),
+    }).toString(),
+    signal: AbortSignal.timeout(30_000),
+  });
+
+  if (!res.ok) {
+    throw new Error(`[Euronext] HTTP ${res.status} sur ${EURONEXT_URL}`);
+  }
+
+  // Une adresse retirée redirige vers l'accueil : HTTP 200, mais en HTML.
+  const contentType = res.headers.get("content-type") ?? "inconnu";
+  if (!contentType.includes("json")) {
+    throw new Error(
+      `[Euronext] Réponse non JSON (${contentType}) reçue de ${res.url} : ` +
+        "l'adresse de la liste des ETFs a probablement changé",
+    );
+  }
+
+  const json = (await res.json()) as Partial<EuronextPage> | null;
+  if (typeof json?.iTotalRecords !== "number" || !Array.isArray(json.aaData)) {
+    throw new Error(
+      "[Euronext] Format JSON inattendu : iTotalRecords ou aaData absent",
+    );
+  }
+  return { iTotalRecords: json.iTotalRecords, aaData: json.aaData };
+}
+
+/** Lève une erreur si Euronext est injoignable ou si son format a changé. */
 export async function fetchEuronextEtfs(): Promise<EuronextRawEtf[]> {
-  const results: EuronextRawEtf[] = [];
-  let start = 0;
+  const results = new Map<string, EuronextRawEtf>();
   const pageSize = 300;
+  let start = 0;
   let total = Infinity;
 
   while (start < total) {
-    const body = new URLSearchParams({
-      mics: "XPAR",
-      tp: "etf",
-      iDisplayStart: String(start),
-      iDisplayLength: String(pageSize),
-    });
+    const page = await fetchEuronextPage(start, pageSize);
+    total = page.iTotalRecords;
+    if (page.aaData.length === 0) break;
 
-    const res = await fetch(EURONEXT_URL, {
-      method: "POST",
-      headers: EURONEXT_HEADERS,
-      body: body.toString(),
-      signal: AbortSignal.timeout(30_000),
-    });
+    for (const row of page.aaData) {
+      // row[0] = lien <a href="/en/product/etfs/{ISIN}-{MIC}">Nom</a>, row[1] = ticker
+      // Le MIC peut être XAMS pour un fonds coté à Amsterdam et à Paris.
+      const link = row[0] ?? "";
+      const isin = link.match(/\/([A-Z]{2}[A-Z0-9]{9}\d)-[A-Z]{4}"/)?.[1];
+      if (!isin) continue;
 
-    if (!res.ok) {
-      console.error(`[Euronext] API error: HTTP ${res.status}`);
-      break;
+      results.set(isin, {
+        isin,
+        name: stripHtml(link),
+        ticker: stripHtml(row[1] ?? ""),
+      });
     }
 
-    const json = await res.json();
-
-    // DataTables response format
-    total = json.iTotalRecords ?? json.recordsTotal ?? 0;
-    const rows: string[][] = json.aaData ?? json.data ?? [];
-
-    for (const row of rows) {
-      // row[0] = HTML avec nom et lien, row[1] = ISIN, row[2] = ticker
-      const isin = stripHtml(row[1] ?? "").trim();
-      const name = extractNameFromHtml(row[0] ?? "");
-      const ticker = stripHtml(row[2] ?? "").trim();
-
-      if (isin && /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isin)) {
-        results.push({ isin, name, ticker });
-      }
-    }
-
-    start += pageSize;
+    start += page.aaData.length;
 
     // Rate limiting
     if (start < total) {
@@ -86,10 +117,16 @@ export async function fetchEuronextEtfs(): Promise<EuronextRawEtf[]> {
     }
   }
 
+  if (total > 0 && results.size === 0) {
+    throw new Error(
+      `[Euronext] Aucun ISIN lisible sur ${total} lignes : le format des lignes a changé`,
+    );
+  }
+
   console.info(
-    `[Euronext] ${results.length}/${total} ETFs récupérés sur XPAR`,
+    `[Euronext] ${results.size}/${total} ETFs récupérés sur XPAR`,
   );
-  return results;
+  return [...results.values()];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -98,13 +135,6 @@ export async function fetchEuronextEtfs(): Promise<EuronextRawEtf[]> {
 
 export function stripHtml(html: string): string {
   return html.replace(/<[^>]*>/g, "").trim();
-}
-
-export function extractNameFromHtml(html: string): string {
-  // Pattern: <a ...title="Nom complet">Nom court</a>
-  const titleMatch = html.match(/title="([^"]+)"/);
-  if (titleMatch?.[1]) return titleMatch[1].trim();
-  return stripHtml(html);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -310,7 +340,7 @@ export const INDEX_PATTERNS: Array<{
     index: "MSCI ACWI IMI Water ESG",
   },
   {
-    pattern: /Robot|AI|Artificial/i,
+    pattern: /Robot|\bAI\b|Artificial/i,
     category: "Sector",
     index: "MSCI ACWI IMI Robotics & AI ESG",
   },
@@ -729,6 +759,15 @@ export const NON_PEA_KEYWORDS = [
   /\betherium/i,
   /\bCORP\s+SRI/i,
   /\bHY\s*C/i,
+  // Fonds de taux dont le nom ne dit pas « bond » : échéance, monétaire, inflation
+  /\biBonds\b/i,
+  /\bcorp\b/i,
+  /\bcorporate\b/i,
+  /\bEMBI\b/,
+  /\bovernight\b/i,
+  /\bEuroMTS\b/i,
+  /\binflation\s+expectations\b/i,
+  /\bcurve\s+steepening\b/i,
 ];
 
 export const PEA_KEYWORDS = [/\bPEA\b/];
@@ -747,13 +786,66 @@ export const PEA_PROVIDERS = [
 // Detection functions
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Secteurs à reconnaître avant l'indice large : « STOXX Europe 600 Insurance »
+ * est un fonds d'assurance, pas un fonds Europe.
+ */
+const SECTOR_PATTERNS: Array<{ pattern: RegExp; sector: string }> = [
+  { pattern: /\bHealth\s*care\b/i, sector: "Health Care" },
+  { pattern: /\bUtilities\b/i, sector: "Utilities" },
+  { pattern: /\bConsumer\s+Staples\b/i, sector: "Consumer Staples" },
+  { pattern: /\bConsumer\s+Discretionary\b/i, sector: "Consumer Discretionary" },
+  { pattern: /\bInsurance\b/i, sector: "Insurance" },
+  { pattern: /\bBanks\b/i, sector: "Banks" },
+  { pattern: /\bFinancials\b/i, sector: "Financials" },
+  { pattern: /\bTechnology\b|\bUS\s+Tech\b/i, sector: "Technology" },
+  { pattern: /\bTelecommunications\b|\bCommunication\s+Services\b/i, sector: "Telecommunications" },
+  { pattern: /\bBasic\s+Resources\b/i, sector: "Basic Resources" },
+  { pattern: /\bMaterials\b/i, sector: "Basic Materials" },
+  { pattern: /\bIndustrials\b/i, sector: "Industrials" },
+  { pattern: /\bEnergy\b/i, sector: "Energy" },
+  { pattern: /\bDefen[cs]e\b/i, sector: "Defence" },
+];
+
+function sectorRegion(name: string): string {
+  if (/\bUSA?\b|S&P\s*500/i.test(name)) return "US";
+  if (/\b(?:World|Global|ACWI)\b/i.test(name)) return "World";
+  if (/\bEURO\s+STOXX\b/i.test(name)) return "EURO STOXX";
+  return /\bSTOXX\s+Europe\s+600\b/i.test(name) ? "STOXX Europe 600" : "Europe";
+}
+
+/** Zone d'un fonds de style ou climat (« Value Europe ») que son nom ne dit pas mondial. */
+function nonWorldRegion(name: string): "Europe" | "Eurozone" | "Japan" | null {
+  if (/\b(?:World|Global|ACWI)\b/i.test(name)) return null;
+  if (/\bEurope\b/i.test(name)) return "Europe";
+  if (/\bEurozone\b/i.test(name)) return "Eurozone";
+  if (/\bJapan\b/i.test(name)) return "Japan";
+  return null;
+}
+
 export function detectCategory(
   name: string,
 ): { category: EtfCategory; index: string } {
-  for (const { pattern, category, index } of INDEX_PATTERNS) {
-    if (pattern.test(name)) {
-      return { category, index };
-    }
+  const broad = INDEX_PATTERNS.find(({ pattern }) => pattern.test(name));
+
+  // Du plus précis au plus large : l'indice suivi ne dit rien du levier,
+  // du secteur ou du produit structuré.
+  if (/\bLeveraged\b|\bInverse\b|\(-?\dx\)/i.test(name)) {
+    return { category: "Leveraged", index: broad?.index ?? name };
+  }
+  if (/\bAutocall\b/i.test(name)) {
+    return { category: "Other", index: name };
+  }
+  const sector = SECTOR_PATTERNS.find(({ pattern }) => pattern.test(name));
+  if (sector) {
+    return { category: "Sector", index: `${sectorRegion(name)} ${sector.sector}` };
+  }
+
+  if (broad) {
+    const region = broad.category === "World" ? nonWorldRegion(name) : null;
+    return region
+      ? { category: region, index: broad.index.replace(/^MSCI (?:World )?/, `${region} `) }
+      : { category: broad.category, index: broad.index };
   }
   // Aucun pattern reconnu → catégorie générique.
   // Permet d'inclure automatiquement tout futur ETF PEA
@@ -778,9 +870,12 @@ export function computePeaConfidence(
   name: string,
   isin: string,
 ): { confidence: number; reason: string } {
+  const hasPeaKeyword = PEA_KEYWORDS.some((p) => p.test(name));
+
   // Exclusion forte : obligations, matières premières, etc.
+  // Un fonds nommé « PEA » reste éligible même s'il suit un taux (swap).
   for (const kw of NON_PEA_KEYWORDS) {
-    if (kw.test(name)) {
+    if (!hasPeaKeyword && kw.test(name)) {
       return {
         confidence: 0,
         reason: `Exclu : actif non-actions (${kw.source})`,
@@ -789,7 +884,6 @@ export function computePeaConfidence(
   }
 
   const { category } = detectCategory(name);
-  const hasPeaKeyword = PEA_KEYWORDS.some((p) => p.test(name));
   const hasSwapKeyword = /\bSwap\b/i.test(name);
 
   // ── IE-domiciled ETFs tracking non-EU indices ──────────────────────────
@@ -875,8 +969,9 @@ export function mapReplication(
   return "Synthetic";
 }
 
+/** Accepte la valeur JustETF ou, à défaut, le nom du fonds (« … UCITS ETF Dist »). */
 export function mapDistribution(dist: string | undefined): "ACC" | "DIST" {
   if (!dist) return "ACC";
-  if (/distributing/i.test(dist)) return "DIST";
+  if (/\bdist/i.test(dist)) return "DIST";
   return "ACC";
 }

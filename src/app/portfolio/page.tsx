@@ -3,7 +3,8 @@ import { PortfolioClient } from "./portfolio-client";
 import type { EtfRankedEntry } from "@/types/etf";
 import type { Metadata } from "next";
 
-export const revalidate = 3600;
+// Le classement vient du cache durable (etf-data.ts) : pas de page figée à renouveler
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Mon Portfolio PEA",

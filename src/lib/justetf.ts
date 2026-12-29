@@ -152,11 +152,11 @@ export async function scrapeJustEtf(isin: string): Promise<JustEtfData> {
     }
 
     // ─── Distribution ──────────────────────────────────────────────────
-    if (/Accumulating/i.test(html)) {
-      result.distribution = "Accumulating";
-    } else if (/Distributing/i.test(html)) {
-      result.distribution = "Distributing";
-    }
+    // Lire le champ de la fiche, pas toute la page : l'infobulle d'aide et les
+    // fonds similaires citent toujours les deux mots.
+    result.distribution = html.match(
+      /_distribution-policy-value"[^>]*>\s*(Accumulating|Distributing)|_value_distribution-policy"[^>]*>\s*(Accumulating|Distributing)/i,
+    )?.slice(1).find(Boolean);
 
     // ─── Domicile ──────────────────────────────────────────────────────
     const domPatterns = [
@@ -176,69 +176,4 @@ export async function scrapeJustEtf(isin: string): Promise<JustEtfData> {
     result.error = e instanceof Error ? e.message : "Erreur réseau";
     return result;
   }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Batch scraping — respecte le rate-limiting de JustETF
-// ─────────────────────────────────────────────────────────────────────────────
-
-const BATCH_SIZE = 12;
-const DELAY_MS = 400;
-
-function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-export async function scrapeAllJustEtf(
-  isins: string[]
-): Promise<Map<string, JustEtfData>> {
-  const results = new Map<string, JustEtfData>();
-
-  for (let i = 0; i < isins.length; i += BATCH_SIZE) {
-    const batch = isins.slice(i, i + BATCH_SIZE);
-    const promises = batch.map(async (isin) => {
-      const data = await scrapeJustEtf(isin);
-      results.set(isin, data);
-    });
-    await Promise.all(promises);
-
-    if (i + BATCH_SIZE < isins.length) {
-      await delay(DELAY_MS);
-    }
-  }
-
-  return results;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Cache in-memory — JustETF change rarement, TTL 7 jours
-// globalThis pour survivre au HMR de Turbopack en dev
-// ─────────────────────────────────────────────────────────────────────────────
-
-const g = globalThis as unknown as {
-  __justEtfCache?: { data: Map<string, JustEtfData>; timestamp: number } | null;
-};
-
-const JUSTETF_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
-
-export async function getAllJustEtfData(
-  isins: string[]
-): Promise<Map<string, JustEtfData>> {
-  const cached = g.__justEtfCache;
-  if (cached && Date.now() - cached.timestamp < JUSTETF_CACHE_MS) {
-    return cached.data;
-  }
-
-  console.info(`[JustETF] Scraping ${isins.length} ETF…`);
-  const data = await scrapeAllJustEtf(isins);
-
-  const withTer = [...data.values()].filter((d) => d.ter !== undefined).length;
-  const withAum = [...data.values()].filter((d) => d.fundSizeEur !== undefined).length;
-  const errors = [...data.values()].filter((d) => d.error).length;
-  console.info(
-    `[JustETF] Terminé : TER=${withTer}/${isins.length}, AUM=${withAum}/${isins.length}, erreurs=${errors}`
-  );
-
-  g.__justEtfCache = { data, timestamp: Date.now() };
-  return data;
 }

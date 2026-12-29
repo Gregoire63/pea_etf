@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { unstable_cache } from "next/cache";
 import type { PeaEtfCatalogEntry, EtfRankedEntry, PricePoint, DataProvenance } from "@/types/etf";
 import { fetchAllEtfQuotes, fetchAllHistoricalPrices } from "./yahoo-finance";
 import {
@@ -8,8 +10,16 @@ import {
   ytdReturn,
 } from "./calculations";
 import { computeScore, computeDynamicBenchmarks } from "./scoring";
-import { getCachedEtfs, setCachedEtfs } from "./cache";
-import { getCatalog, extractIssuer } from "./etf-catalog";
+import { getCachedEtfs, isPartial, PartialResult, runOnce, setCachedEtfs } from "./cache";
+import {
+  getCatalog,
+  getCatalogState,
+  etfNames,
+  extractIssuer,
+  MAX_AGE_S,
+  type BaseCatalogEntry,
+  type CatalogState,
+} from "./etf-catalog";
 import { resolveAllMetadata } from "./data-resolver";
 import { getActiveDealsForIssuer } from "./broker-partnerships";
 
@@ -68,15 +78,63 @@ export async function getAllEtfsRanked(): Promise<EtfRankedEntry[]> {
   if (cached) return cached;
 
   if (!g.__pendingRefresh) {
-    g.__pendingRefresh = refreshAllEtfs().finally(() => {
-      g.__pendingRefresh = null;
-    });
+    g.__pendingRefresh = loadRanking()
+      .catch((error) => {
+        if (!isPartial(error)) throw error;
+        console.warn(`[ETF data] ${error.message}`);
+        return error.value as EtfRankedEntry[];
+      })
+      .then((entries) => {
+        // Trop vieux, il est en cours de recalcul : le garder ici cacherait le nouveau
+        if (rankingAgeMs(entries) < MAX_AGE_S * 1000) setCachedEtfs(entries);
+        return entries;
+      })
+      .finally(() => {
+        g.__pendingRefresh = null;
+      });
   }
   return g.__pendingRefresh;
 }
 
-export async function refreshAllEtfs(): Promise<EtfRankedEntry[]> {
-  const catalog = await getCatalog();
+/** Infini si le classement est vide. */
+export function rankingAgeMs(entries: EtfRankedEntry[]): number {
+  return entries.length > 0 ? Date.now() - Date.parse(entries[0].lastUpdated) : Infinity;
+}
+
+function computeRankingOnce(readCatalog: () => Promise<CatalogState>): Promise<EtfRankedEntry[]> {
+  return runOnce("ranking", 10 * 60 * 1000, () => computeCompleteRanking(readCatalog));
+}
+
+async function computeCompleteRanking(
+  readCatalog: () => Promise<CatalogState>,
+): Promise<EtfRankedEntry[]> {
+  const { catalog, problem } = await readCatalog();
+  const entries = await computeRanking(catalog);
+  const withPrices = entries.filter((e) => e.maxDrawdown !== null).length;
+  if (problem || withPrices < catalog.length * 0.8) {
+    throw new PartialResult(
+      entries,
+      problem ?? `Cours reçus pour ${withPrices}/${catalog.length} ETF seulement`,
+    );
+  }
+  return entries;
+}
+
+/**
+ * Même cache durable que le catalogue, bind() compris. Next ignore un cache lu depuis
+ * un autre : snapshot() lit le catalogue hors de celui-ci, sinon il serait reconstruit.
+ */
+function loadRanking(): Promise<EtfRankedEntry[]> {
+  const outsideCache = AsyncLocalStorage.snapshot();
+  const load = unstable_cache(
+    computeRankingOnce.bind(null, () => outsideCache(getCatalogState)),
+    ["etf-ranking-2"],
+    { revalidate: MAX_AGE_S },
+  );
+  return load();
+}
+
+async function computeRanking(catalog: BaseCatalogEntry[]): Promise<EtfRankedEntry[]> {
   const tickers = catalog.map((e) => e.yahooTicker);
 
   // ── Étape 1 : récupérer toutes les données en parallèle ──────────────
@@ -88,7 +146,7 @@ export async function refreshAllEtfs(): Promise<EtfRankedEntry[]> {
   // ── Étape 2 : résolution multi-sources (JustETF + BoursoBank + Yahoo) ─
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const typedQuotes = quotes as Map<string, Record<string, any> | null>;
-  const resolvedMap = await resolveAllMetadata({
+  const resolvedMap = resolveAllMetadata({
     catalog,
     yahooQuotes: typedQuotes,
   });
@@ -115,16 +173,7 @@ export async function refreshAllEtfs(): Promise<EtfRankedEntry[]> {
       continue;
     }
 
-    // Noms depuis Yahoo Finance
-    const rawLongName: string = quote?.longName ?? quote?.shortName ?? "";
-    const rawShortName: string = quote?.shortName ?? "";
-    const isRedirectName = (s: string) => /^\*\*\s*SEE\b/i.test(s);
-    const longName: string = isRedirectName(rawLongName) || !rawLongName
-      ? (isRedirectName(rawShortName) || !rawShortName ? base.yahooTicker : rawShortName)
-      : rawLongName;
-    const shortName: string = isRedirectName(rawShortName) || !rawShortName
-      ? longName.substring(0, 50)
-      : rawShortName;
+    const { name: longName, shortName } = etfNames(base, quote);
 
     // TER et AUM depuis le résolveur multi-sources
     const resolved = resolvedMap.get(base.isin);
@@ -235,7 +284,6 @@ export async function refreshAllEtfs(): Promise<EtfRankedEntry[]> {
     `Sharpe: ${withSharpe} | TER moy: ${(avgTer * 100).toFixed(2)} %`
   );
 
-  setCachedEtfs(entries);
   return entries;
 }
 
@@ -249,12 +297,6 @@ const PRICE_CACHE_MS = 60 * 60 * 1000;
 function getPriceCache() {
   if (!g.__priceCache) g.__priceCache = new Map();
   return g.__priceCache;
-}
-
-/** Pre-warm the historical price cache for a given ticker. Used by the refresh cron. */
-export function setHistoricalPriceCache(ticker: string, prices: PricePoint[]): void {
-  const cache = getPriceCache();
-  cache.set(ticker, { data: prices, timestamp: Date.now() });
 }
 
 export async function getHistoricalPricesForIsin(isin: string, years: number = 10): Promise<PricePoint[]> {

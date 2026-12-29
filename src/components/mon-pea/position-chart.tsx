@@ -49,7 +49,7 @@ export function PositionChart({ position, prices }: Props) {
         <div className="space-y-2">
           <CardTitle>{shortName(position.name)}</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Cours de l&apos;export : {fmtPrice(position.lastPrice)}, soit {fmtSignedRate(gap)} par
+            Dernier cours : {fmtPrice(position.lastPrice)}, soit {fmtSignedRate(gap)} par
             rapport à votre prix de revient moyen.
           </p>
         </div>

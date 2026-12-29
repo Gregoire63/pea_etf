@@ -1,26 +1,22 @@
-import type { Histories } from "@/hooks/use-histories";
 import { fmtAmount, fmtDay, fmtSignedAmount, fmtSignedRate, gainColor } from "@/lib/pea-format";
-import { computeTotals, estimateLatestValue, type PeaSnapshot } from "@/lib/pea-holdings";
-import type { PricePoint } from "@/types/etf";
+import type { PeaPosition } from "@/lib/boursobank-export";
+import { computeTotals } from "@/lib/pea-holdings";
 
 export function SummaryTiles({
-  snapshot,
-  histories,
+  positions,
+  date,
 }: {
-  snapshot: PeaSnapshot;
-  histories: Histories;
+  positions: PeaPosition[];
+  /** Jour des cours utilisés */
+  date: string;
 }) {
-  const totals = computeTotals(snapshot.positions);
-  const known: Record<string, PricePoint[]> = {};
-  for (const [isin, prices] of Object.entries(histories)) if (prices) known[isin] = prices;
-  const estimate = estimateLatestValue(snapshot, known);
-  const isNewer = estimate.date > snapshot.date.slice(0, 10);
+  const totals = computeTotals(positions);
 
   return (
     <section className="space-y-3">
       <div className="grid grid-cols-2 gap-3 max-sm:[&>:first-child]:col-span-2 sm:grid-cols-3">
         <Tile label="Valeur des titres" value={fmtAmount(totals.amount)}>
-          Export du {fmtDay(snapshot.date)}
+          Aux cours du {fmtDay(date)}
         </Tile>
         <Tile label="Montant investi" value={fmtAmount(totals.cost)}>
           Prix de revient des titres détenus
@@ -34,8 +30,6 @@ export function SummaryTiles({
         </Tile>
       </div>
       <p className="text-sm text-muted-foreground">
-        {isNewer &&
-          `Aux derniers cours connus (${fmtDay(estimate.date)}), ces titres vaudraient ${fmtAmount(estimate.amount)}. `}
         Les espèces du PEA et les gains déjà réalisés ne figurent pas dans l&apos;export.
       </p>
     </section>

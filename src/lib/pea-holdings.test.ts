@@ -6,8 +6,10 @@ import {
   computeAllocation,
   computeTotals,
   diffSnapshots,
-  estimateLatestValue,
   historyMatches,
+  newerSameDay,
+  recordPurchases,
+  revalue,
   type PeaSnapshot,
 } from "./pea-holdings.ts";
 
@@ -116,11 +118,45 @@ test("écarte un historique qui ne correspond pas au titre", () => {
 
 test("estime la valeur aux derniers cours, sans toucher aux titres sans cours récent", () => {
   const s = snapshot("2026-01-05T20:00:00.000Z");
-  const estimate = estimateLatestValue(s, {
+  const latest = revalue(s, {
     IE0000000001: [{ date: "2026-01-09", close: 6.6 }],
     FR0000000002: [{ date: "2026-01-04", close: 99 }],
   });
-  near(estimate.amount, 7920 + 1800);
-  assert.equal(estimate.date, "2026-01-09");
-  assert.deepEqual(estimateLatestValue(s, {}), { amount: 9000, date: "2026-01-05" });
+  const totals = computeTotals(latest.positions);
+  near(totals.amount, 7920 + 1800);
+  near(totals.cost, 6000 + 2100);
+  assert.equal(latest.date, "2026-01-09");
+  assert.deepEqual(revalue(s, { IE0000000001: null }), { positions: s.positions, date: "2026-01-05" });
+});
+
+test("ajoute un achat : prix de revient moyen, courtage compris", () => {
+  const { positions } = snapshot("2026-01-05T20:00:00.000Z");
+  const [world, emerging, added] = recordPurchases(positions, [
+    { isin: "IE0000000001", name: "Autre nom", quantity: 100, price: 7, quote: 7, fee: 5 },
+    { isin: "FR0000000003", name: "Nouveau", quantity: 10, price: 20, quote: 21, fee: 0 },
+  ]);
+  assert.equal(world.name, 'FONDS MONDE; PART "A"');
+  assert.equal(world.quantity, 1300);
+  assert.equal(world.lastPrice, 6); // le cours reste celui du marché, pas le prix payé
+  near(world.amount, 7800);
+  near(world.buyingPrice, (6000 + 705) / 1300);
+  near(world.gain, 7800 - 6705);
+  assert.equal(emerging, positions[1]);
+  assert.deepEqual(added, {
+    isin: "FR0000000003",
+    name: "Nouveau",
+    quantity: 10,
+    buyingPrice: 20,
+    lastPrice: 21,
+    amount: 210,
+    gain: 10,
+  });
+});
+
+test("un export plus ancien que le relevé du même jour est signalé", () => {
+  const at = (date: string): PeaSnapshot => ({ date, positions: [] });
+  const recorded = at("2026-12-30T15:00:00.000Z");
+  assert.equal(newerSameDay([recorded], at("2026-12-30T09:00:00.000Z")), recorded);
+  assert.equal(newerSameDay([recorded], at("2026-12-30T16:00:00.000Z")), undefined);
+  assert.equal(newerSameDay([recorded], at("2026-12-28T09:00:00.000Z")), undefined);
 });
