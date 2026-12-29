@@ -18,7 +18,7 @@ export function SummaryTiles({
 
   return (
     <section className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 max-sm:[&>:first-child]:col-span-2 sm:grid-cols-3">
         <Tile label="Valeur des titres" value={fmtAmount(totals.amount)}>
           Export du {fmtDay(snapshot.date)}
         </Tile>

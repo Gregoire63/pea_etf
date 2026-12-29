@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Navbar } from "@/components/layout/navbar";
 import { NavigationProgress } from "@/components/layout/navigation-progress";
@@ -17,6 +17,15 @@ const geistMono = Geist_Mono({
 });
 
 const BASE_URL = "https://etf.gregoire-raturat.fr";
+
+export const viewport: Viewport = {
+  // L'app occupe tout l'écran une fois installée : les zones sûres sont gérées en CSS
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f8f6f2" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+  ],
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(BASE_URL),
@@ -77,7 +86,9 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: "/favicon.ico",
+    apple: "/apple-icon.png",
   },
+  appleWebApp: { capable: true, title: "PEA ETF", statusBarStyle: "default" },
 };
 
 export default function RootLayout({
@@ -102,7 +113,7 @@ export default function RootLayout({
           <TooltipProvider>
             <NavigationProgress />
             <Navbar />
-            <main className="mx-auto max-w-7xl px-4 pt-6 pb-24 sm:pb-8">{children}</main>
+            <main className="mx-auto max-w-7xl px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-8">{children}</main>
           </TooltipProvider>
         </ThemeProvider>
       </body>

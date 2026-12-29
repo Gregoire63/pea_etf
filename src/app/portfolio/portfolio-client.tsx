@@ -320,7 +320,7 @@ function EtfStrategySection({
         <CardTitle>Choisir ma répartition</CardTitle>
 
         {/* ── Sélecteur de profil ────────────────────────────────────────── */}
-        <div className="grid grid-cols-3 gap-2 pt-1 sm:gap-3">
+        <div className="grid grid-cols-3 gap-2 pt-1 max-sm:pt-3 sm:gap-3">
           {(["agressif", "équilibré", "défensif"] as RiskProfile[]).map((p) => {
             const c = RISK_CONFIG[p];
             const isSelected = selectedProfile === p;
@@ -866,7 +866,7 @@ function ProjectionDashboard({
                 <button
                   key={r}
                   onClick={() => setRate(r)}
-                  className={`rounded-md px-2 py-1 text-xs font-medium transition-colors sm:px-3 ${
+                  className={`rounded-md px-2 py-1 text-xs font-medium transition-colors max-sm:min-h-10 sm:px-3 ${
                     rate === r
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted text-muted-foreground hover:bg-accent"
@@ -935,14 +935,22 @@ function ProjectionDashboard({
                 y={1_000_000}
                 stroke="#dc2626"
                 strokeDasharray="8 4"
-                label={{ value: "1 000 000 €", position: "right", fontSize: 11 }}
+                label={{ value: "1 000 000 €", position: "insideBottomLeft", fontSize: 11 }}
               />
               {plafondPoint && (
                 <ReferenceLine
                   x={plafondPoint.age}
                   stroke="#f59e0b"
                   strokeDasharray="6 3"
-                  label={{ value: "Plafond PEA", position: "insideTopLeft", fontSize: 10 }}
+                  label={{
+                    value: "Plafond PEA",
+                    // Du côté où il reste de la place, sinon le texte est coupé au bord
+                    position:
+                      chartData.findIndex((d) => d.age === plafondPoint.age) > chartData.length / 2
+                        ? "insideTopRight"
+                        : "insideTopLeft",
+                    fontSize: 11,
+                  }}
                 />
               )}
             </AreaChart>
@@ -1140,14 +1148,14 @@ export function PortfolioClient({ etfsPromise }: { etfsPromise: Promise<EtfRanke
               <div className="flex items-center gap-1">
                 <button
                   onClick={() => setEditing(true)}
-                  className="flex items-center gap-1 rounded-md bg-muted px-2.5 py-1 text-xs font-medium hover:bg-accent"
+                  className="flex items-center gap-1 rounded-md bg-muted px-2.5 py-1 text-xs font-medium max-sm:min-h-10 hover:bg-accent"
                 >
                   <Pencil className="h-3 w-3" />
                   Modifier
                 </button>
                 <button
                   onClick={resetProfile}
-                  className="rounded-md p-1 text-muted-foreground hover:bg-muted"
+                  className="rounded-md p-1 text-muted-foreground max-sm:p-3 hover:bg-muted"
                   title="Réinitialiser le profil"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />

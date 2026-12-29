@@ -17,6 +17,7 @@ import { CategoryBadge } from "./category-badge";
 import { EtfFilters } from "./etf-filters";
 import { ScoreWeightsConfigurator } from "./score-weights-configurator";
 import { useScoreWeights } from "@/hooks/use-score-weights";
+import { gainColor } from "@/lib/pea-format";
 import { rescoreEtfs } from "@/lib/rescore-etfs";
 import { ArrowUpDown, ArrowUp, ArrowDown, Loader2 } from "lucide-react";
 import type { EtfRankedEntry, BrokerDealInfo } from "@/types/etf";
@@ -64,6 +65,24 @@ const TOOLTIPS = {
   sharpe:
     "Ratio de Sharpe — rendement moyen divisé par la volatilité. Mesure la performance ajustée au risque. Un ratio > 1 est considéré bon.",
 };
+
+const SORT_OPTIONS: [SortKey, string][] = [
+  ["rank", "Classement"],
+  ["ter", "Frais les plus bas"],
+  ["return1y", "Performance sur 1 an"],
+  ["return5y", "Performance sur 5 ans"],
+  ["maxDrawdown", "Baisse maximale la plus faible"],
+  ["aum", "Encours"],
+];
+
+function Figure({ label, value, rate }: { label: string; value: string; rate?: number | null }) {
+  return (
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className={rate == null ? "" : gainColor(rate)}>{value}</dd>
+    </div>
+  );
+}
 
 export function EtfRankingTable({ etfs }: Props) {
   const router = useRouter();
@@ -168,7 +187,59 @@ export function EtfRankingTable({ etfs }: Props) {
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border">
+      {/* Téléphone : une liste, le tableau ferait trois fois la largeur de l'écran */}
+      <div className="space-y-3 md:hidden">
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          Trier par
+          <select
+            value={sortKey}
+            onChange={(e) => {
+              const key = e.target.value as SortKey;
+              setSortKey(key);
+              setSortAsc(key === "rank" || key === "ter");
+            }}
+            className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-foreground"
+          >
+            {SORT_OPTIONS.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <ul className="divide-y rounded-lg border">
+          {filtered.map((etf) => (
+            <li key={etf.isin}>
+              <Link href={`/etf/${etf.isin}`} className="block space-y-2 p-3 active:bg-muted/50">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-medium">
+                      <span className="text-muted-foreground">{etf.rank || "—"}.</span> {etf.shortName}
+                    </div>
+                    <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                      {etf.ticker} <CategoryBadge category={etf.category} />
+                    </div>
+                  </div>
+                  <EtfScoreBadge score={etf.score} />
+                </div>
+                <dl className="grid grid-cols-4 gap-2 text-sm tabular-nums">
+                  <Figure label="Frais/an" value={fmt(etf.ter)} />
+                  <Figure label="1 an" value={fmt(etf.return1y, "%", 1)} rate={etf.return1y} />
+                  <Figure label="5 ans/an" value={fmt(etf.return5y, "%", 1)} rate={etf.return5y} />
+                  <Figure label="Pire baisse" value={fmt(etf.maxDrawdown, "%", 0)} />
+                </dl>
+              </Link>
+            </li>
+          ))}
+          {filtered.length === 0 && (
+            <li className="p-6 text-center text-sm text-muted-foreground">
+              Aucun ETF ne correspond aux filtres.
+            </li>
+          )}
+        </ul>
+      </div>
+
+      <div className="hidden overflow-x-auto rounded-lg border md:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -341,7 +412,7 @@ export function EtfRankingTable({ etfs }: Props) {
         </Table>
       </div>
       <p className="text-xs text-muted-foreground">
-        {filtered.length} ETF affiche{filtered.length > 1 ? "s" : ""} sur{" "}
+        {filtered.length} ETF affiché{filtered.length > 1 ? "s" : ""} sur{" "}
         {etfs.length}
       </p>
     </div>

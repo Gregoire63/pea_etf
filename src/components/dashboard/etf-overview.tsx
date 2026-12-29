@@ -167,7 +167,7 @@ export function EtfOverview({ etfs }: { etfs: EtfRankedEntry[] }) {
                 <Link
                   key={e.isin}
                   href={`/etf/${e.isin}`}
-                  className="flex items-center justify-between rounded px-1.5 py-1 hover:bg-muted/50 lg:rounded-md lg:px-2 lg:py-1.5"
+                  className="flex items-center justify-between rounded px-1.5 py-1 max-sm:min-h-10 hover:bg-muted/50 lg:rounded-md lg:px-2 lg:py-1.5"
                 >
                   <div className="flex items-center gap-1 min-w-0 lg:gap-2">
                     <span className="w-3 text-[10px] text-muted-foreground shrink-0 lg:w-4 lg:text-xs">{i + 1}.</span>
@@ -195,7 +195,7 @@ export function EtfOverview({ etfs }: { etfs: EtfRankedEntry[] }) {
                 <Link
                   key={e.isin}
                   href={`/etf/${e.isin}`}
-                  className="flex items-center justify-between rounded px-1.5 py-1 hover:bg-muted/50 lg:rounded-md lg:px-2 lg:py-1.5"
+                  className="flex items-center justify-between rounded px-1.5 py-1 max-sm:min-h-10 hover:bg-muted/50 lg:rounded-md lg:px-2 lg:py-1.5"
                 >
                   <div className="flex items-center gap-1 min-w-0 lg:gap-2">
                     <span className="w-3 text-[10px] text-muted-foreground shrink-0 lg:w-4 lg:text-xs">{i + 1}.</span>

@@ -29,7 +29,7 @@ export const fmtSignedAmount = (v: number) => signedWholeEuros.format(v);
 /** 0.123 → +12,3 % */
 export const fmtSignedRate = (v: number) => signedPercent.format(v);
 /** 12.34 → 12,3 % */
-export const fmtWeight = (v: number) => `${percent.format(v)} %`;
+export const fmtWeight = (v: number) => `${percent.format(v)}\u00a0%`;
 /** 1 part, 12 parts */
 export const fmtShares = (v: number) => `${quantity.format(v)} part${Math.abs(v) >= 2 ? "s" : ""}`;
 export const fmtQuantity = (v: number) => quantity.format(v);

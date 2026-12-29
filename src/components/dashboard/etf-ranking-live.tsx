@@ -234,7 +234,7 @@ export function EtfRankingLive({ catalog, serverEtfs }: Props) {
           {isComplete && !loading && (
             <button
               onClick={handleRefresh}
-              className="flex items-center gap-1 text-xs text-primary hover:underline"
+              className="flex items-center gap-1 text-xs text-primary max-sm:min-h-10 hover:underline"
             >
               <RefreshCw className="h-3 w-3" />
               Rafraîchir

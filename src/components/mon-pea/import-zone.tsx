@@ -72,7 +72,8 @@ export function ImportZone({ onImport, compact = false }: Props) {
         <input
           ref={inputRef}
           type="file"
-          accept=".csv,text/csv"
+          // Android range souvent les CSV sous un autre type que text/csv
+          accept=".csv,text/csv,text/comma-separated-values,application/csv,application/vnd.ms-excel"
           aria-label="Export CSV des positions BoursoBank"
           className="hidden"
           onChange={(e) => {

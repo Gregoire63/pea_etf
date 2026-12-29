@@ -292,7 +292,7 @@ export function MarketSummary() {
           )}
           <button
             onClick={toggleLive}
-            className={`flex items-center gap-1 rounded-md p-1 text-[10px] transition-colors ${
+            className={`flex items-center gap-1 rounded-md p-1 text-[10px] transition-colors max-sm:size-10 max-sm:justify-center ${
               live
                 ? "bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20"
                 : "text-muted-foreground hover:bg-muted hover:text-foreground"
