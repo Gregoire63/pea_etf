@@ -88,7 +88,7 @@ export interface AllocationRow {
   gap: number;
 }
 
-/** Une ligne par indice connu, puis une par titre détenu hors de ces indices. */
+/** Une ligne par indice connu, puis une par titre détenu ou visé hors de ces indices. */
 export function computeAllocation(
   positions: PeaPosition[],
   target: PeaTarget,
@@ -100,8 +100,14 @@ export function computeAllocation(
   const others = positions
     .filter((p) => !grouped.has(p.isin))
     .map((p) => ({ name: p.name, isins: [p.isin] }));
+  // Titre visé mais ni connu ni détenu, par exemple vendu depuis : sans sa ligne,
+  // son poids manquerait dans le total sans explication
+  const listed = new Set([...grouped, ...positions.map((p) => p.isin)]);
+  const unknown = Object.keys(target)
+    .filter((isin) => !listed.has(isin))
+    .map((isin) => ({ name: isin, isins: [isin] }));
 
-  return [...groups, ...others]
+  return [...groups, ...others, ...unknown]
     .map(({ name, isins }) => {
       const amount = positions
         .filter((p) => isins.includes(p.isin))

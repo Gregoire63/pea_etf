@@ -124,3 +124,16 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Téléphone : iOS zoome sur un champ dont le texte fait moins de 16 px, et 9 ou 10 px ne se lisent pas */
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+  [class*="text-[9px]"],
+  [class*="text-[10px]"] {
+    font-size: 11px;
+  }
+}

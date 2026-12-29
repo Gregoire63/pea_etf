@@ -72,8 +72,8 @@ test("compare la répartition à la cible, ETF du même indice regroupés", () =
     parsePositionsCsv(CSV),
     { FR0000000004: 90, FR0000000003: 10 },
     [
-      { label: "Monde", etfs: [etf("FR0000000004"), etf("IE0000000001")] },
-      { label: "Levier", etfs: [etf("FR0000000003")] },
+      { label: "Monde", index: "Monde", etfs: [etf("FR0000000004"), etf("IE0000000001")] },
+      { label: "Levier", index: "Levier", etfs: [etf("FR0000000003")] },
     ],
   );
   assert.deepEqual(rows.map((r) => [r.name, r.isin, r.weight, r.target, r.gap]), [

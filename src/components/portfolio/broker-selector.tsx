@@ -76,7 +76,7 @@ export function BrokerSelector({
         value={value ?? ""}
         onValueChange={(v) => onChange(v as BrokerId)}
       >
-        <SelectTrigger className="w-full text-sm">
+        <SelectTrigger className="w-full text-sm max-sm:data-[size=default]:h-auto max-sm:min-h-11">
           <SelectValue placeholder="Choisir un courtier" />
         </SelectTrigger>
         <SelectContent>

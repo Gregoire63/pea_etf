@@ -158,7 +158,7 @@ export function BrokerLinksPanel({ ticker, isin, issuer, brokerDeals }: BrokerLi
               <button
                 onClick={fetchData}
                 disabled={loading}
-                className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+                className="flex items-center gap-1 text-xs text-muted-foreground max-sm:min-h-10 hover:text-foreground disabled:opacity-50"
               >
                 <RefreshCw className="h-3 w-3" />
                 {updatedAt}

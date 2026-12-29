@@ -37,7 +37,7 @@ export function useLocalStore<T>(key: string, fallback: T) {
     if (raw === undefined) return undefined;
     if (raw === null) return fallback;
     try {
-      return JSON.parse(raw) as T;
+      return (JSON.parse(raw) as T | null) ?? fallback;
     } catch {
       return fallback;
     }

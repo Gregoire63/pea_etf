@@ -216,11 +216,11 @@ export function EtfDetailLive({
     ? [
         {
           label: (
-            <span className="flex items-center gap-1">
+            <span className="flex flex-wrap items-center gap-1">
               Prix actuel
               <button
                 onClick={(e) => { e.stopPropagation(); toggleLive(); }}
-                className={`flex items-center gap-0.5 rounded p-0.5 text-[9px] transition-colors ${
+                className={`flex items-center gap-0.5 rounded p-0.5 text-[9px] transition-colors max-sm:-my-2 max-sm:p-2 ${
                   live
                     ? "text-emerald-600 hover:bg-emerald-500/10"
                     : "text-muted-foreground hover:bg-muted"
@@ -392,7 +392,7 @@ export function EtfDetailLive({
           ? metrics.map((m, i) => (
               <Card key={i} className="animate-in fade-in duration-300">
                 <CardContent className="p-2 sm:p-4">
-                  <div className="text-[10px] leading-tight text-muted-foreground sm:text-xs sm:leading-normal">{m.label}</div>
+                  <div className="text-[10px] leading-tight [&>span]:flex-wrap text-muted-foreground sm:text-xs sm:leading-normal">{m.label}</div>
                   <div className={`mt-0.5 text-sm font-semibold leading-tight sm:mt-1 sm:text-base lg:text-lg ${m.className ?? ""}`}>{m.value}</div>
                   {m.sub && (
                     <div className={`text-[9px] tabular-nums sm:text-[10px] ${m.className ?? ""}`}>
@@ -405,7 +405,7 @@ export function EtfDetailLive({
           : metrics.map((m, i) => (
               <Card key={i}>
                 <CardContent className="p-2 sm:p-4">
-                  <div className="text-[10px] leading-tight text-muted-foreground sm:text-xs sm:leading-normal">{m.label}</div>
+                  <div className="text-[10px] leading-tight [&>span]:flex-wrap text-muted-foreground sm:text-xs sm:leading-normal">{m.label}</div>
                   <div className="mt-0.5 text-sm font-semibold leading-tight sm:mt-1 sm:text-base lg:text-lg">
                     {m.value === "—" ? (
                       <span className="inline-block h-5 w-16 animate-pulse rounded bg-muted" />

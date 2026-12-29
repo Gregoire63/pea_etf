@@ -7,6 +7,8 @@ export interface MarketState {
   fromHigh: number;
   /** Écart avec la moyenne des 200 dernières séances */
   fromAverage: number;
+  /** Au-dessus de cette moyenne : haussier. En dessous : baissier. */
+  mode: "haussier" | "baissier";
 }
 
 const YEAR = 252;
@@ -22,5 +24,6 @@ export function getMarketState(prices: PricePoint[]): MarketState | null {
     date: last.date,
     fromHigh: last.close / Math.max(...closes) - 1,
     fromAverage: last.close / average - 1,
+    mode: last.close >= average ? "haussier" : "baissier",
   };
 }
