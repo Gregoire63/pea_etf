@@ -6,6 +6,8 @@ import type { EtfRankedEntry } from "@/types/etf";
 import type { Metadata } from "next";
 
 export const revalidate = 3600;
+// Seul le classement est mis en cache, pas les 1 000 fiches lues pour le calculer
+export const fetchCache = "default-no-store";
 
 export const metadata: Metadata = {
   title: "Comparer ETF & Courtiers PEA",

@@ -9,6 +9,7 @@
  * est inaccessible.
  */
 
+import { unstable_cache } from "next/cache";
 import type { EtfCategory } from "@/types/etf";
 import {
   fetchEuronextEtfs,
@@ -55,13 +56,10 @@ export const SEED_CATALOG: BaseCatalogEntry[] = [
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Cache globalThis (survit au HMR de Turbopack en dev)
+// Requêtes concurrentes (globalThis survit au HMR de Turbopack en dev)
 // ─────────────────────────────────────────────────────────────────────────────
 
-const CATALOG_CACHE_MS = 24 * 60 * 60 * 1000; // 24h
-
 const g = globalThis as unknown as {
-  __catalogCache?: { data: BaseCatalogEntry[]; timestamp: number } | null;
   __catalogPending?: Promise<BaseCatalogEntry[]> | null;
 };
 
@@ -69,18 +67,31 @@ const g = globalThis as unknown as {
 // getCatalog() — point d'entrée unique
 // ─────────────────────────────────────────────────────────────────────────────
 
-export async function getCatalog(): Promise<BaseCatalogEntry[]> {
-  // Servir depuis le cache si valide
-  const cached = g.__catalogCache;
-  if (cached && Date.now() - cached.timestamp < CATALOG_CACHE_MS) {
-    return cached.data;
-  }
+/**
+ * La construction prend 45 s : le résultat est gardé dans le cache de données
+ * de Next, commun à toutes les instances et conservé d'un déploiement à l'autre.
+ * Une erreur n'y est jamais écrite, donc le dernier bon catalogue reste servi.
+ *
+ * bind() : la clé du cache contient le code compilé de la fonction, différent
+ * dans chaque page. Une fonction liée donne toujours la même clé. Changer le
+ * numéro si la forme des données change.
+ */
+const loadCatalog = unstable_cache(
+  buildCatalogFromDiscovery.bind(null),
+  ["etf-catalog-1"],
+  { revalidate: 24 * 60 * 60 },
+);
 
-  // Dédup des requêtes concurrentes
+export async function getCatalog(): Promise<BaseCatalogEntry[]> {
   if (!g.__catalogPending) {
-    g.__catalogPending = buildCatalogFromDiscovery().finally(() => {
-      g.__catalogPending = null;
-    });
+    g.__catalogPending = loadCatalog()
+      .catch((error) => {
+        console.error("[Catalog] Construction impossible, catalogue de secours :", error);
+        return SEED_CATALOG;
+      })
+      .finally(() => {
+        g.__catalogPending = null;
+      });
   }
 
   return g.__catalogPending;
@@ -94,123 +105,108 @@ const JUSTETF_BATCH = 12;
 const JUSTETF_DELAY = 400;
 
 async function buildCatalogFromDiscovery(): Promise<BaseCatalogEntry[]> {
-  try {
-    console.info("[Catalog] Construction dynamique depuis Euronext…");
+  console.info("[Catalog] Construction dynamique depuis Euronext…");
 
-    // 1. Récupérer tous les ETFs XPAR
-    const euronextEtfs = await fetchEuronextEtfs();
+  // 1. Récupérer tous les ETFs XPAR
+  const euronextEtfs = await fetchEuronextEtfs();
 
-    if (euronextEtfs.length === 0) {
-      console.warn("[Catalog] Euronext a retourné 0 ETF — fallback SEED_CATALOG");
-      return SEED_CATALOG;
-    }
+  if (euronextEtfs.length === 0) {
+    throw new Error("Euronext a retourné 0 ETF");
+  }
 
-    // 2. Garder les ETFs éligibles au PEA (Boursorama ou Amundi ; confiance >= 40
-    //    d'après le nom si aucune source n'a répondu)
-    //    detectCategory ne retourne plus null — les ETFs non reconnus
-    //    reçoivent la catégorie "Other", ce qui permet d'inclure
-    //    automatiquement tout futur ETF PEA sans modifier les patterns.
-    const pea = await assessPeaEligibility(euronextEtfs);
-    const seen = new Set<string>();
-    const candidates = euronextEtfs
-      .map((raw) => {
-        const { category, index } = detectCategory(raw.name);
-        const confidence = pea.get(raw.isin)?.confidence ?? 0;
-        return { ...raw, category, index, confidence };
-      })
-      .filter((e) => {
-        if (e.confidence < 40) return false;
-        if (seen.has(e.isin)) return false;
-        seen.add(e.isin);
-        return true;
-      });
+  // 2. Garder les ETFs éligibles au PEA (Boursorama ou Amundi ; confiance >= 40
+  //    d'après le nom si aucune source n'a répondu)
+  //    detectCategory ne retourne plus null — les ETFs non reconnus
+  //    reçoivent la catégorie "Other", ce qui permet d'inclure
+  //    automatiquement tout futur ETF PEA sans modifier les patterns.
+  const pea = await assessPeaEligibility(euronextEtfs);
+  const seen = new Set<string>();
+  const candidates = euronextEtfs
+    .map((raw) => {
+      const { category, index } = detectCategory(raw.name);
+      const confidence = pea.get(raw.isin)?.confidence ?? 0;
+      return { ...raw, category, index, confidence };
+    })
+    .filter((e) => {
+      if (e.confidence < 40) return false;
+      if (seen.has(e.isin)) return false;
+      seen.add(e.isin);
+      return true;
+    });
 
-    if (candidates.length === 0) {
-      console.warn("[Catalog] 0 PEA candidates trouvés — fallback SEED_CATALOG");
-      return SEED_CATALOG;
-    }
-
-    console.info(
-      `[Catalog] ${candidates.length} ETFs éligibles PEA — enrichissement JustETF…`,
-    );
-
-    // 3. Enrichir par batch avec JustETF (TER, distribution, réplication)
-    const catalog: BaseCatalogEntry[] = [];
-
-    for (let i = 0; i < candidates.length; i += JUSTETF_BATCH) {
-      const batch = candidates.slice(i, i + JUSTETF_BATCH);
-      const results = await Promise.all(
-        batch.map((c) =>
-          scrapeJustEtf(c.isin).catch(
-            (): JustEtfData => ({ isin: c.isin, error: "fetch failed" }),
-          ),
-        ),
-      );
-
-      for (let j = 0; j < batch.length; j++) {
-        const c = batch[j];
-        const jtf = results[j];
-        const yahooTicker = c.ticker ? `${c.ticker}.PA` : "";
-
-        if (!yahooTicker) continue;
-
-        const isLeveraged = c.category === "Leveraged";
-
-        catalog.push({
-          isin: c.isin,
-          yahooTicker,
-          category: c.category,
-          index: c.index ?? c.name,
-          ter: jtf.ter ?? 0.003,
-          distribution: mapDistribution(jtf.distribution ?? c.name),
-          replication: mapReplication(jtf.replication),
-          leveraged: isLeveraged,
-          // « (2x) », ou « (-1x) » pour un fonds inverse
-          ...(isLeveraged
-            ? { leverageMultiplier: Number(c.name.match(/\((-?\d)x\)/i)?.[1] ?? 2) }
-            : {}),
-        });
-      }
-
-      if (i + JUSTETF_BATCH < candidates.length) {
-        await new Promise((r) => setTimeout(r, JUSTETF_DELAY));
-      }
-    }
-
-    if (catalog.length === 0) {
-      console.warn("[Catalog] Enrichissement JustETF n'a produit aucun résultat — fallback SEED_CATALOG");
-      return SEED_CATALOG;
-    }
-
-    // 4. Fusionner avec SEED_CATALOG : garantir que les ETFs essentiels
-    //    sont toujours présents même si Euronext/JustETF les a ratés.
-    const catalogIsins = new Set(catalog.map((e) => e.isin));
-    let seedAdded = 0;
-    for (const seed of SEED_CATALOG) {
-      if (!catalogIsins.has(seed.isin)) {
-        catalog.push(seed);
-        seedAdded++;
-      }
-    }
-    if (seedAdded > 0) {
-      console.info(`[Catalog] +${seedAdded} ETFs essentiels ajoutés depuis SEED_CATALOG`);
-    }
-
-    console.info(`[Catalog] Catalogue dynamique construit : ${catalog.length} ETFs PEA`);
-
-    // 5. Mettre en cache
-    g.__catalogCache = { data: catalog, timestamp: Date.now() };
-    return catalog;
-  } catch (error) {
-    console.error("[Catalog] Erreur lors de la construction :", error);
-
-    // Retourner le cache expiré si disponible, sinon SEED_CATALOG
-    if (g.__catalogCache?.data?.length) {
-      console.warn("[Catalog] Utilisation du cache expiré");
-      return g.__catalogCache.data;
-    }
+  if (candidates.length === 0) {
+    console.warn("[Catalog] 0 PEA candidates trouvés — fallback SEED_CATALOG");
     return SEED_CATALOG;
   }
+
+  console.info(
+    `[Catalog] ${candidates.length} ETFs éligibles PEA — enrichissement JustETF…`,
+  );
+
+  // 3. Enrichir par batch avec JustETF (TER, distribution, réplication)
+  const catalog: BaseCatalogEntry[] = [];
+
+  for (let i = 0; i < candidates.length; i += JUSTETF_BATCH) {
+    const batch = candidates.slice(i, i + JUSTETF_BATCH);
+    const results = await Promise.all(
+      batch.map((c) =>
+        scrapeJustEtf(c.isin).catch(
+          (): JustEtfData => ({ isin: c.isin, error: "fetch failed" }),
+        ),
+      ),
+    );
+
+    for (let j = 0; j < batch.length; j++) {
+      const c = batch[j];
+      const jtf = results[j];
+      const yahooTicker = c.ticker ? `${c.ticker}.PA` : "";
+
+      if (!yahooTicker) continue;
+
+      const isLeveraged = c.category === "Leveraged";
+
+      catalog.push({
+        isin: c.isin,
+        yahooTicker,
+        category: c.category,
+        index: c.index ?? c.name,
+        ter: jtf.ter ?? 0.003,
+        distribution: mapDistribution(jtf.distribution ?? c.name),
+        replication: mapReplication(jtf.replication),
+        leveraged: isLeveraged,
+        // « (2x) », ou « (-1x) » pour un fonds inverse
+        ...(isLeveraged
+          ? { leverageMultiplier: Number(c.name.match(/\((-?\d)x\)/i)?.[1] ?? 2) }
+          : {}),
+      });
+    }
+
+    if (i + JUSTETF_BATCH < candidates.length) {
+      await new Promise((r) => setTimeout(r, JUSTETF_DELAY));
+    }
+  }
+
+  if (catalog.length === 0) {
+    throw new Error("Aucun ETF lisible sur JustETF");
+  }
+
+  // 4. Fusionner avec SEED_CATALOG : garantir que les ETFs essentiels
+  //    sont toujours présents même si Euronext/JustETF les a ratés.
+  const catalogIsins = new Set(catalog.map((e) => e.isin));
+  let seedAdded = 0;
+  for (const seed of SEED_CATALOG) {
+    if (!catalogIsins.has(seed.isin)) {
+      catalog.push(seed);
+      seedAdded++;
+    }
+  }
+  if (seedAdded > 0) {
+    console.info(`[Catalog] +${seedAdded} ETFs essentiels ajoutés depuis SEED_CATALOG`);
+  }
+
+  console.info(`[Catalog] Catalogue dynamique construit : ${catalog.length} ETFs PEA`);
+
+  return catalog;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

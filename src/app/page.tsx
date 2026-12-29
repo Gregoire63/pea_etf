@@ -1,5 +1,5 @@
 import { getCatalog } from "@/lib/etf-catalog";
-import { refreshAllEtfs } from "@/lib/etf-data";
+import { getAllEtfsRanked } from "@/lib/etf-data";
 import { MarketSummary } from "@/components/dashboard/market-summary";
 import { EtfSearchLive } from "@/components/dashboard/etf-search-live";
 import { EtfRankingLive } from "@/components/dashboard/etf-ranking-live";
@@ -12,22 +12,22 @@ export const metadata: Metadata = {
     "Classement complet des ETF éligibles PEA en France, triés par score composite intégrant performance, frais, encours et ratio de Sharpe.",
 };
 
-// ISR : page servie depuis le cache, re-générée en background par le cron hebdomadaire
-export const revalidate = 604800; // 7 jours (fallback si le cron rate)
+export const revalidate = 3600;
+// Seul le classement est mis en cache, pas les 1 000 fiches lues pour le calculer
+export const fetchCache = "default-no-store";
 
 export default async function DashboardPage() {
-  const catalog = await getCatalog();
-
   // En production : charger les données complètes côté serveur (pré-rendu ISR)
   // En dev : skip (trop lent ~2 min), fallback SSE streaming côté client
   let serverEtfs: EtfRankedEntry[] | null = null;
   if (process.env.NODE_ENV === "production") {
     try {
-      serverEtfs = await refreshAllEtfs();
+      serverEtfs = await getAllEtfsRanked();
     } catch {
       // Fallback : SSE streaming côté client
     }
   }
+  const catalog = serverEtfs ?? (await getCatalog());
 
   return (
     <div className="space-y-8">

@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
-import { refreshAllEtfs, setHistoricalPriceCache } from "@/lib/etf-data";
-import { fetchAllHistoricalPrices } from "@/lib/yahoo-finance";
-import { clearCache, getCacheTimestamp } from "@/lib/cache";
+import { getAllEtfsRanked, RANKING_MAX_AGE_S } from "@/lib/etf-data";
+import { clearCache } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -14,44 +13,29 @@ function isAuthorized(request: Request): boolean {
   return auth === `Bearer ${CRON_SECRET}`;
 }
 
+/**
+ * Un classement trop vieux est recalculé en arrière-plan dès qu'on le lit.
+ * Les pages ne sont périmées que dans ce cas : le nouveau classement est alors
+ * écrit après, et la visite suivante le lit sans attendre le calcul.
+ */
 export async function POST(request: Request) {
   if (!isAuthorized(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {
-    // 1. Vider le cache in-memory pour forcer un re-fetch complet
     clearCache();
+    const etfs = await getAllEtfsRanked();
+    const lastUpdated = etfs[0]?.lastUpdated ?? null;
+    const refreshing =
+      lastUpdated !== null &&
+      Date.now() - Date.parse(lastUpdated) > RANKING_MAX_AGE_S * 1000;
 
-    // 2. Re-fetch toutes les données (Yahoo + JustETF + BoursoBank)
-    const etfs = await refreshAllEtfs();
-    const timestamp = getCacheTimestamp() ?? new Date().toISOString();
-
-    // 3. Pré-chauffer les prix historiques (10 ans) pour toutes les pages détail
-    const tickers = etfs.map((e) => e.yahooTicker);
-    const allPrices = await fetchAllHistoricalPrices(tickers, 10);
-    let priceWarmCount = 0;
-    for (const [ticker, prices] of allPrices) {
-      if (prices.length > 0) {
-        setHistoricalPriceCache(ticker, prices);
-        priceWarmCount++;
-      }
+    if (refreshing) {
+      for (const path of ["/", "/compare", "/portfolio"]) revalidatePath(path);
     }
-    console.info(
-      `[Refresh] Pre-warmed historical prices for ${priceWarmCount}/${tickers.length} ETFs`,
-    );
 
-    // 4. Revalider les pages ISR pour qu'elles utilisent les nouvelles données
-    revalidatePath("/");
-    revalidatePath("/etf/[isin]", "page");
-    revalidatePath("/compare");
-
-    return NextResponse.json({
-      success: true,
-      count: etfs.length,
-      pricesWarmed: priceWarmCount,
-      timestamp,
-    });
+    return NextResponse.json({ success: true, count: etfs.length, lastUpdated, refreshing });
   } catch (error) {
     console.error("Error refreshing ETF data:", error);
     return NextResponse.json(

@@ -6,7 +6,8 @@ const g = globalThis as unknown as {
   __etfCache?: { data: EtfRankedEntry[]; timestamp: number } | null;
 };
 
-const CACHE_DURATION_MS = 24 * 60 * 60 * 1000; // 24 hours
+// Courte : la copie durable est dans le cache de données de Next (voir etf-data.ts)
+const CACHE_DURATION_MS = 10 * 60 * 1000;
 
 export function getCachedEtfs(): EtfRankedEntry[] | null {
   const cached = g.__etfCache;

@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import type { PeaEtfCatalogEntry, EtfRankedEntry, PricePoint, DataProvenance } from "@/types/etf";
 import { fetchAllEtfQuotes, fetchAllHistoricalPrices } from "./yahoo-finance";
 import {
@@ -68,14 +69,50 @@ export async function getAllEtfsRanked(): Promise<EtfRankedEntry[]> {
   if (cached) return cached;
 
   if (!g.__pendingRefresh) {
-    g.__pendingRefresh = refreshAllEtfs().finally(() => {
-      g.__pendingRefresh = null;
-    });
+    g.__pendingRefresh = loadRanking()
+      .catch((error) => {
+        if (error instanceof IncompleteRanking) return error.entries;
+        throw error;
+      })
+      .then((entries) => {
+        setCachedEtfs(entries);
+        return entries;
+      })
+      .finally(() => {
+        g.__pendingRefresh = null;
+      });
   }
   return g.__pendingRefresh;
 }
 
-export async function refreshAllEtfs(): Promise<EtfRankedEntry[]> {
+/** Au-delà, le classement est recalculé en arrière-plan ; l'ancien reste servi. */
+export const RANKING_MAX_AGE_S = 12 * 60 * 60;
+
+/** En dessous, une source est en panne : le résultat sert, mais n'est pas conservé. */
+const MIN_ETFS_WITH_RETURN = 50;
+
+class IncompleteRanking extends Error {
+  constructor(readonly entries: EtfRankedEntry[]) {
+    super(`Classement incomplet : ${entries.length} ETF`);
+  }
+}
+
+async function computeCompleteRanking(): Promise<EtfRankedEntry[]> {
+  const entries = await computeRanking();
+  if (entries.filter((e) => e.return1y !== null).length < MIN_ETFS_WITH_RETURN) {
+    throw new IncompleteRanking(entries);
+  }
+  return entries;
+}
+
+/** Le calcul prend une minute : même cache durable que le catalogue, bind() compris. */
+const loadRanking = unstable_cache(
+  computeCompleteRanking.bind(null),
+  ["etf-ranking-1"],
+  { revalidate: RANKING_MAX_AGE_S },
+);
+
+async function computeRanking(): Promise<EtfRankedEntry[]> {
   const catalog = await getCatalog();
   const tickers = catalog.map((e) => e.yahooTicker);
 
@@ -235,7 +272,6 @@ export async function refreshAllEtfs(): Promise<EtfRankedEntry[]> {
     `Sharpe: ${withSharpe} | TER moy: ${(avgTer * 100).toFixed(2)} %`
   );
 
-  setCachedEtfs(entries);
   return entries;
 }
 
@@ -249,12 +285,6 @@ const PRICE_CACHE_MS = 60 * 60 * 1000;
 function getPriceCache() {
   if (!g.__priceCache) g.__priceCache = new Map();
   return g.__priceCache;
-}
-
-/** Pre-warm the historical price cache for a given ticker. Used by the refresh cron. */
-export function setHistoricalPriceCache(ticker: string, prices: PricePoint[]): void {
-  const cache = getPriceCache();
-  cache.set(ticker, { data: prices, timestamp: Date.now() });
 }
 
 export async function getHistoricalPricesForIsin(isin: string, years: number = 10): Promise<PricePoint[]> {
