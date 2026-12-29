@@ -5,12 +5,18 @@ import type { EtfRankedEntry } from "@/types/etf";
  * dans un cache durable, il n'y est pas écrit : le dernier résultat complet reste servi.
  */
 export class PartialResult<T> extends Error {
+  readonly name = "PartialResult";
   constructor(
     readonly value: T,
     message: string,
   ) {
     super(message);
   }
+}
+
+/** Par le nom et non instanceof : chaque page compilée a sa propre copie de la classe. */
+export function isPartial(error: unknown): error is PartialResult<unknown> {
+  return error instanceof Error && error.name === "PartialResult";
 }
 
 // globalThis survit au hot-reload (HMR) et aux re-évaluations de module par Turbopack.

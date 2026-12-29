@@ -7,6 +7,8 @@ import type { StrategyEtf } from "./portfolio-strategy";
 export const TARGET_KEY = "pea_target";
 /** Clé du navigateur où sont décrits les ETF de la cible absents de PEA_INDICES */
 export const TARGET_ETFS_KEY = "pea_target_etfs";
+/** Dernier ordre affiché avant de quitter l'app. Pas dans la sauvegarde : il ne vaut que sur l'appareil. */
+export const SHOWN_ORDER_KEY = "pea_shown_order";
 
 /** Cible proposée tant que l'utilisateur n'a pas choisi la sienne */
 export const DEFAULT_TARGET: PeaTarget = Object.fromEntries(

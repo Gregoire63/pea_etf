@@ -13,7 +13,9 @@ export function ReloadOnReturn() {
     let hiddenAt = 0;
     const onChange = () => {
       if (document.visibilityState === "hidden") hiddenAt = Date.now();
-      else if (hiddenAt && Date.now() - hiddenAt > MAX_HIDDEN_MS) window.location.reload();
+      else if (hiddenAt && Date.now() - hiddenAt > MAX_HIDDEN_MS && navigator.onLine) {
+        window.location.reload();
+      }
     };
     document.addEventListener("visibilitychange", onChange);
     return () => document.removeEventListener("visibilitychange", onChange);

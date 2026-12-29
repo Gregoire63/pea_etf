@@ -4,7 +4,7 @@ import { useRef, useState, type DragEvent } from "react";
 import { FileUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { dateFromFileName, parsePositionsCsv } from "@/lib/boursobank-export";
-import { parseBackup, restoreBackup } from "@/lib/pea-backup";
+import { createBackup, parseBackup, restoreBackup } from "@/lib/pea-backup";
 import type { PeaSnapshot } from "@/lib/pea-holdings";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +25,9 @@ export function ImportZone({ onImport, compact = false }: Props) {
       const text = await file.text();
       const backup = parseBackup(text);
       if (backup) {
-        if (compact && !window.confirm("Remplacer les données de cet appareil par cette sauvegarde ?")) return;
+        // Une cible ou un profil peuvent exister sans aucune position
+        const hasData = parseBackup(createBackup(localStorage)) !== null;
+        if (hasData && !window.confirm("Remplacer les données de cet appareil par cette sauvegarde ?")) return;
         restoreBackup(localStorage, backup);
         window.location.reload();
         return;

@@ -95,7 +95,7 @@ function isPlaceholder(etf: EtfRankedEntry): boolean {
 
 interface Props {
   catalog: CatalogEntry[];
-  /** Données pré-rendues côté serveur (SSG/ISR) — null si pas encore disponibles */
+  /** Données chargées côté serveur — null si pas encore disponibles */
   serverEtfs: EtfRankedEntry[] | null;
 }
 

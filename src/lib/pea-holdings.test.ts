@@ -7,6 +7,7 @@ import {
   computeTotals,
   diffSnapshots,
   historyMatches,
+  newerSameDay,
   recordPurchases,
   revalue,
   type PeaSnapshot,
@@ -149,4 +150,12 @@ test("ajoute un achat : prix de revient moyen, courtage compris", () => {
     amount: 200,
     gain: 0,
   });
+});
+
+test("un export plus ancien que le relevé du même jour est signalé", () => {
+  const at = (date: string): PeaSnapshot => ({ date, positions: [] });
+  const recorded = at("2026-12-30T15:00:00.000Z");
+  assert.equal(newerSameDay([recorded], at("2026-12-30T09:00:00.000Z")), recorded);
+  assert.equal(newerSameDay([recorded], at("2026-12-30T16:00:00.000Z")), undefined);
+  assert.equal(newerSameDay([recorded], at("2026-12-28T09:00:00.000Z")), undefined);
 });

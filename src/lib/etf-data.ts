@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { unstable_cache } from "next/cache";
 import type { PeaEtfCatalogEntry, EtfRankedEntry, PricePoint, DataProvenance } from "@/types/etf";
 import { fetchAllEtfQuotes, fetchAllHistoricalPrices } from "./yahoo-finance";
@@ -9,8 +10,15 @@ import {
   ytdReturn,
 } from "./calculations";
 import { computeScore, computeDynamicBenchmarks } from "./scoring";
-import { getCachedEtfs, PartialResult, setCachedEtfs } from "./cache";
-import { getCatalog, etfNames, extractIssuer } from "./etf-catalog";
+import { getCachedEtfs, isPartial, PartialResult, setCachedEtfs } from "./cache";
+import {
+  getCatalog,
+  getCatalogState,
+  etfNames,
+  extractIssuer,
+  type BaseCatalogEntry,
+  type CatalogState,
+} from "./etf-catalog";
 import { resolveAllMetadata } from "./data-resolver";
 import { getActiveDealsForIssuer } from "./broker-partnerships";
 
@@ -71,12 +79,13 @@ export async function getAllEtfsRanked(): Promise<EtfRankedEntry[]> {
   if (!g.__pendingRefresh) {
     g.__pendingRefresh = loadRanking()
       .catch((error) => {
-        if (!(error instanceof PartialResult)) throw error;
+        if (!isPartial(error)) throw error;
         console.warn(`[ETF data] ${error.message}`);
         return error.value as EtfRankedEntry[];
       })
       .then((entries) => {
-        setCachedEtfs(entries);
+        // Trop vieux, il est en cours de recalcul : le garder ici cacherait le nouveau
+        if (rankingAgeMs(entries) < RANKING_MAX_AGE_S * 1000) setCachedEtfs(entries);
         return entries;
       })
       .finally(() => {
@@ -87,33 +96,43 @@ export async function getAllEtfsRanked(): Promise<EtfRankedEntry[]> {
 }
 
 /** Au-delà, le classement est recalculé en arrière-plan ; l'ancien reste servi. */
-export const RANKING_MAX_AGE_S = 12 * 60 * 60;
+const RANKING_MAX_AGE_S = 12 * 60 * 60;
 
-/** En dessous, Euronext ou Yahoo est en panne. */
-const MIN_ETFS_WITH_RETURN = 50;
+/** Infini si le classement est vide. */
+export function rankingAgeMs(entries: EtfRankedEntry[]): number {
+  return entries.length > 0 ? Date.now() - Date.parse(entries[0].lastUpdated) : Infinity;
+}
 
-async function computeCompleteRanking(): Promise<EtfRankedEntry[]> {
-  const entries = await computeRanking();
-  const withReturn = entries.filter((e) => e.return1y !== null).length;
-  const withTer = entries.filter((e) => e.dataSources?.ter === "justetf").length;
-  if (withReturn < MIN_ETFS_WITH_RETURN || withTer < entries.length / 2) {
+async function computeCompleteRanking(
+  readCatalog: () => Promise<CatalogState>,
+): Promise<EtfRankedEntry[]> {
+  const { catalog, problem } = await readCatalog();
+  const entries = await computeRanking(catalog);
+  const withPrices = entries.filter((e) => e.maxDrawdown !== null).length;
+  if (problem || withPrices < catalog.length * 0.8) {
     throw new PartialResult(
       entries,
-      `Classement incomplet : ${entries.length} ETF, ${withReturn} avec performance, ${withTer} avec frais`,
+      problem ?? `Cours reçus pour ${withPrices}/${catalog.length} ETF seulement`,
     );
   }
   return entries;
 }
 
-/** Le calcul prend une minute : même cache durable que le catalogue, bind() compris. */
-const loadRanking = unstable_cache(
-  computeCompleteRanking.bind(null),
-  ["etf-ranking-2"],
-  { revalidate: RANKING_MAX_AGE_S },
-);
+/**
+ * Même cache durable que le catalogue, bind() compris. Next ignore un cache lu depuis
+ * un autre : snapshot() lit le catalogue hors de celui-ci, sinon il serait reconstruit.
+ */
+function loadRanking(): Promise<EtfRankedEntry[]> {
+  const outsideCache = AsyncLocalStorage.snapshot();
+  const load = unstable_cache(
+    computeCompleteRanking.bind(null, () => outsideCache(getCatalogState)),
+    ["etf-ranking-2"],
+    { revalidate: RANKING_MAX_AGE_S },
+  );
+  return load();
+}
 
-async function computeRanking(): Promise<EtfRankedEntry[]> {
-  const catalog = await getCatalog();
+async function computeRanking(catalog: BaseCatalogEntry[]): Promise<EtfRankedEntry[]> {
   const tickers = catalog.map((e) => e.yahooTicker);
 
   // ── Étape 1 : récupérer toutes les données en parallèle ──────────────

@@ -12,6 +12,8 @@ import { getBoursoUrl } from "./boursobank";
 export interface PeaAssessment {
   confidence: number;
   reason: string;
+  /** Aucune source n'a répondu : déduit du nom du fonds */
+  estimated?: boolean;
 }
 
 const USER_AGENT =
@@ -119,6 +121,7 @@ async function loadAssessments(
       result.set(etf.isin, {
         confidence,
         reason: `Estimation d'après le nom : ${reason}`,
+        estimated: true,
       });
     }
   }

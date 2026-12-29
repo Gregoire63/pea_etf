@@ -37,6 +37,12 @@ export function addSnapshot(snapshots: PeaSnapshot[], added: PeaSnapshot): PeaSn
   );
 }
 
+/** Relevé que `added` remplacerait alors qu'il est plus récent : un achat noté depuis serait perdu. */
+export function newerSameDay(snapshots: PeaSnapshot[], added: PeaSnapshot): PeaSnapshot | undefined {
+  const day = (s: PeaSnapshot) => new Date(s.date).toDateString();
+  return snapshots.find((s) => day(s) === day(added) && s.date > added.date);
+}
+
 export interface PeaChange {
   isin: string;
   name: string;

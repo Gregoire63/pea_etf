@@ -18,6 +18,9 @@ const signedPercent = new Intl.NumberFormat("fr-FR", {
 });
 const percent = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const quantity = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
+/** Un jour seul (2026-12-30) est lu en UTC par défaut : outre-mer, ce serait la veille. */
+const localDate = (date: string) => new Date(date.length === 10 ? `${date}T00:00` : date);
+
 const day = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 
 /** 7,27 € */
@@ -34,12 +37,18 @@ export const fmtWeight = (v: number) => `${percent.format(v)}\u00a0%`;
 export const fmtShares = (v: number) => `${quantity.format(v)} part${Math.abs(v) >= 2 ? "s" : ""}`;
 export const fmtQuantity = (v: number) => quantity.format(v);
 /** 29 décembre 2026, 1er janvier 2027 */
-export const fmtDay = (date: string) => day.format(new Date(date)).replace(/^1 /, "1er ");
+export const fmtDay = (date: string) => day.format(localDate(date)).replace(/^1 /, "1er ");
 
 const weekday = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" });
 
 /** mercredi 30 décembre, vendredi 1er janvier */
-export const fmtWeekday = (date: string) => weekday.format(new Date(date)).replace(/ 1 /, " 1er ");
+export const fmtWeekday = (date: string) => weekday.format(localDate(date)).replace(/ 1 /, " 1er ");
+
+/** 15 h 42 */
+export const fmtTime = (date: string) => {
+  const d = new Date(date);
+  return `${d.getHours()}\u00a0h\u00a0${String(d.getMinutes()).padStart(2, "0")}`;
+};
 
 /** Nom court : l'export donne le nom légal complet (« … UCITS ETF EUR (ACC) »). */
 export const shortName = (name: string) => name.replace(/\s+UCITS ETF.*$/i, "");

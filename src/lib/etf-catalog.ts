@@ -19,7 +19,7 @@ import {
 } from "./euronext";
 import { assessPeaEligibility } from "./pea-eligibility";
 import { scrapeJustEtf, type JustEtfData } from "./justetf";
-import { PartialResult } from "./cache";
+import { isPartial, PartialResult } from "./cache";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -66,7 +66,8 @@ export const SEED_CATALOG: BaseCatalogEntry[] = [
 // ─────────────────────────────────────────────────────────────────────────────
 
 const g = globalThis as unknown as {
-  __catalogPending?: Promise<BaseCatalogEntry[]> | null;
+  __catalogPending?: Promise<CatalogState> | null;
+  __catalogFailure?: { error: unknown; at: number } | null;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -82,21 +83,48 @@ const g = globalThis as unknown as {
  * numéro si la forme des données change.
  */
 const loadCatalog = unstable_cache(
-  buildCatalogFromDiscovery.bind(null),
+  buildUnlessJustFailed.bind(null),
   ["etf-catalog-2"],
   { revalidate: 24 * 60 * 60 },
 );
 
+const RETRY_AFTER_FAILURE_MS = 60 * 60 * 1000;
+
+/** Après un échec, attend une heure : insister prolongerait le blocage d'une source. */
+async function buildUnlessJustFailed(): Promise<BaseCatalogEntry[]> {
+  const failure = g.__catalogFailure;
+  if (failure && Date.now() - failure.at < RETRY_AFTER_FAILURE_MS) throw failure.error;
+  try {
+    const catalog = await buildCatalogFromDiscovery();
+    g.__catalogFailure = null;
+    return catalog;
+  } catch (error) {
+    g.__catalogFailure = { error, at: Date.now() };
+    throw error;
+  }
+}
+
+export interface CatalogState {
+  catalog: BaseCatalogEntry[];
+  /** Ce qui manque quand une source est en panne et qu'aucun catalogue complet n'est gardé */
+  problem: string | null;
+}
+
 export async function getCatalog(): Promise<BaseCatalogEntry[]> {
+  return (await getCatalogState()).catalog;
+}
+
+export async function getCatalogState(): Promise<CatalogState> {
   if (!g.__catalogPending) {
     g.__catalogPending = loadCatalog()
-      .catch((error) => {
-        if (error instanceof PartialResult) {
+      .then((catalog): CatalogState => ({ catalog, problem: null }))
+      .catch((error): CatalogState => {
+        if (isPartial(error)) {
           console.warn(`[Catalog] ${error.message}`);
-          return error.value as BaseCatalogEntry[];
+          return { catalog: error.value as BaseCatalogEntry[], problem: error.message };
         }
         console.error("[Catalog] Construction impossible, catalogue de secours :", error);
-        return SEED_CATALOG;
+        return { catalog: SEED_CATALOG, problem: "Catalogue de secours" };
       })
       .finally(() => {
         g.__catalogPending = null;
@@ -218,8 +246,12 @@ async function buildCatalogFromDiscovery(): Promise<BaseCatalogEntry[]> {
 
   console.info(`[Catalog] Catalogue dynamique construit : ${catalog.length} ETFs PEA`);
 
+  const estimated = euronextEtfs.filter((e) => pea.get(e.isin)?.estimated).length;
+  if (estimated > euronextEtfs.length * 0.05) {
+    throw new PartialResult(catalog, `Éligibilité estimée pour ${estimated}/${euronextEtfs.length} ETF`);
+  }
   const withTer = catalog.filter((e) => e.justEtf?.ter !== undefined).length;
-  if (withTer < catalog.length / 2) {
+  if (withTer < catalog.length * 0.8) {
     throw new PartialResult(catalog, `Frais lus pour ${withTer}/${catalog.length} ETF seulement`);
   }
   return catalog;

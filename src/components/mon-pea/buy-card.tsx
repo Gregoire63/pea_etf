@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { useBoursoQuotes, type BoursoQuote, type BoursoQuotes } from "@/hooks/use-bourso-quotes";
 import { useLocalStore } from "@/hooks/use-local-store";
 import { OrderSteps } from "@/components/mon-pea/order-steps";
+import { RecordOrder } from "@/components/mon-pea/record-order";
 import { WhenToBuy } from "@/components/mon-pea/when-to-buy";
 import type { PeaPosition } from "@/lib/boursobank-export";
 import { estimateTradeFee, getBrokerById, getEffectiveMinOrder } from "@/lib/brokers";
@@ -89,6 +90,7 @@ export function BuyCard({
   market,
   exportDate,
   onRecord,
+  onRetry,
 }: {
   positions: PeaPosition[];
   market: MarketState | null;
@@ -96,6 +98,8 @@ export function BuyCard({
   exportDate?: string;
   /** Ajoute les achats aux positions. `left` : somme non dépensée. Absent pendant le chargement des cours. */
   onRecord?: (purchases: Purchase[], left: number) => void;
+  /** Recharge les cours, présent si l'un d'eux n'a pas répondu */
+  onRetry?: () => void;
 }) {
   const { value: budget, save: saveBudget } = useLocalStore("pea_budget", 0);
   const { value: saved, save: saveTarget } = useLocalStore<PeaTarget | null>(TARGET_KEY, null);
@@ -176,7 +180,9 @@ export function BuyCard({
             positions={positions}
             indices={indices}
             quotes={quotes}
+            exportDate={exportDate}
             onRecord={onRecord}
+            onRetry={onRetry}
           />
         ) : null}
 
@@ -196,14 +202,18 @@ function Orders({
   positions,
   indices,
   quotes,
+  exportDate,
   onRecord,
+  onRetry,
 }: {
   budget: number;
   rows: AllocationRow[];
   positions: PeaPosition[];
   indices: PeaIndex[];
   quotes: BoursoQuotes;
+  exportDate?: string;
   onRecord?: (purchases: Purchase[], left: number) => void;
+  onRetry?: () => void;
 }) {
   if (indices.some((g) => g.etfs.some((e) => quotes[e.ticker] === undefined))) {
     return <div className="h-24 animate-pulse rounded-lg bg-muted" />;
@@ -246,30 +256,19 @@ function Orders({
               quantity,
             }))}
           />
-          <div className="space-y-2">
-            <Button
-              className="h-11 w-full sm:h-9 sm:w-auto"
-              disabled={!onRecord}
-              onClick={() =>
-                onRecord?.(
-                  orders.map(({ line: { etf }, quantity, fee }) => ({
-                    isin: etf.isin,
-                    name: etf.name,
-                    quantity,
-                    price: etf.price,
-                    fee,
-                  })),
-                  left,
-                )
-              }
-            >
-              J&apos;ai passé {orders.length > 1 ? "ces ordres" : "cet ordre"}
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              À toucher après l&apos;achat chez BoursoBank : l&apos;app ajoute ces parts à vos
-              positions, sans nouvel export. Elle ne passe aucun ordre.
-            </p>
-          </div>
+          <RecordOrder
+            lines={orders.map(({ line: { etf }, quantity }) => ({
+              isin: etf.isin,
+              name: etf.name,
+              quantity,
+              price: etf.price,
+              free: etf.free,
+            }))}
+            budget={budget}
+            exportDate={exportDate}
+            onRecord={onRecord}
+            onRetry={onRetry}
+          />
         </>
       ) : (
         <p className="text-sm">

@@ -16,10 +16,12 @@ import { useHistories } from "@/hooks/use-histories";
 import { useLocalStore } from "@/hooks/use-local-store";
 import { useMarketState } from "@/hooks/use-market-state";
 import type { PeaPosition } from "@/lib/boursobank-export";
-import { fmtDay, fmtPrice, fmtShares } from "@/lib/pea-format";
+import { fmtDay, fmtPrice, fmtShares, fmtTime } from "@/lib/pea-format";
+import { SHOWN_ORDER_KEY } from "@/lib/pea-target";
 import type { MarketState } from "@/lib/market-state";
 import {
   addSnapshot,
+  newerSameDay,
   recordPurchases,
   revalue,
   type PeaSnapshot,
@@ -40,6 +42,7 @@ interface Recorded {
 export function MonPeaClient() {
   const { value: snapshots, save } = useLocalStore("pea_snapshots", NO_SNAPSHOTS);
   const { value: budget = 0, save: saveBudget } = useLocalStore<number>("pea_budget", 0);
+  const { save: saveShownOrder } = useLocalStore(SHOWN_ORDER_KEY, null);
   const [recorded, setRecorded] = useState<Recorded | null>(null);
   const market = useMarketState();
 
@@ -53,6 +56,18 @@ export function MonPeaClient() {
     void navigator.storage?.persist?.();
     setRecorded(null);
     return save(addSnapshot(snapshots, added));
+  };
+  const importExport = (added: PeaSnapshot) => {
+    const newer = newerSameDay(snapshots, added);
+    if (
+      newer &&
+      !window.confirm(
+        `Cet export est plus ancien que vos positions enregistrées à ${fmtTime(newer.date)}. Les remplacer ? Un achat noté depuis serait perdu.`,
+      )
+    ) {
+      return true;
+    }
+    return importSnapshot(added);
   };
   const record = (positions: PeaPosition[], purchases: Purchase[], left: number) => {
     const added = {
@@ -75,7 +90,7 @@ export function MonPeaClient() {
     // Sans export, les achats sont calculés pour un PEA encore vide
     return (
       <div className="space-y-6">
-        <ImportZone onImport={importSnapshot} />
+        <ImportZone onImport={importExport} />
         <BuyCard
           positions={NO_POSITIONS}
           market={market}
@@ -97,7 +112,7 @@ export function MonPeaClient() {
         market={market}
         onRecord={record}
       />
-      <ImportZone onImport={importSnapshot} compact />
+      <ImportZone onImport={importExport} compact />
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
         <span>
           {snapshots.length === 1
@@ -113,6 +128,7 @@ export function MonPeaClient() {
             onClick={() => {
               if (!window.confirm("Effacer toutes vos positions enregistrées sur cet appareil ?")) return;
               setRecorded(null);
+              saveShownOrder(null);
               save(null);
             }}
           >
@@ -159,7 +175,7 @@ function PeaDashboard({
   market: MarketState | null;
   onRecord: (positions: PeaPosition[], purchases: Purchase[], left: number) => void;
 }) {
-  const histories = useHistories(snapshot);
+  const { histories, failed, retry } = useHistories(snapshot);
   const { positions, date } = useMemo(() => {
     const latest = revalue(snapshot, histories);
     return { ...latest, positions: latest.positions.toSorted((a, b) => b.amount - a.amount) };
@@ -178,6 +194,7 @@ function PeaDashboard({
         onRecord={
           priced ? (purchases, left) => onRecord(positions, purchases, left) : undefined
         }
+        onRetry={failed ? retry : undefined}
       />
       <SummaryTiles positions={positions} date={date} />
       <MarketTiming market={market} />

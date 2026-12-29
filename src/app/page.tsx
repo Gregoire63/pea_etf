@@ -12,12 +12,11 @@ export const metadata: Metadata = {
     "Classement complet des ETF éligibles PEA en France, triés par score composite intégrant performance, frais, encours et ratio de Sharpe.",
 };
 
-export const revalidate = 3600;
-// Seul le classement est mis en cache, pas les 1 000 fiches lues pour le calculer
-export const fetchCache = "default-no-store";
+// Le classement vient du cache durable (etf-data.ts) : pas de page figée à renouveler
+export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
-  // En production : charger les données complètes côté serveur (pré-rendu ISR)
+  // En production : charger les données complètes côté serveur
   // En dev : skip (trop lent ~2 min), fallback SSE streaming côté client
   let serverEtfs: EtfRankedEntry[] | null = null;
   if (process.env.NODE_ENV === "production") {
@@ -45,7 +44,7 @@ export default async function DashboardPage() {
       {/* Marchés en temps réel — client-side */}
       <MarketSummary />
 
-      {/* En prod : données pré-rendues (chargement instantané)
+      {/* En prod : données chargées côté serveur
           En dev : SSE streaming progressif */}
       <EtfRankingLive catalog={catalog} serverEtfs={serverEtfs} />
     </div>
