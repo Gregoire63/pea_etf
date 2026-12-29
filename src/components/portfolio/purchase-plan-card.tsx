@@ -11,7 +11,6 @@ import {
   ArrowRight,
   Repeat,
   Check,
-  TrendingDown,
   Lightbulb,
   Clock,
 } from "lucide-react";
@@ -243,11 +242,7 @@ function CurrentMonthSection({
             </div>
             {p.reason && (
               <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
-                {p.reason.includes("baisse") ? (
-                  <TrendingDown className="h-3 w-3 shrink-0 text-blue-500" />
-                ) : (
-                  <ArrowRight className="h-3 w-3 shrink-0" />
-                )}
+                <ArrowRight className="h-3 w-3 shrink-0" />
                 {p.reason}
               </div>
             )}
