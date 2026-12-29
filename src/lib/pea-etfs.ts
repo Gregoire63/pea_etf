@@ -64,3 +64,8 @@ export function cheapestEtf<T extends { ter: number; buyFee: number }>(etfs: T[]
   const cost = (e: T) => e.buyFee + e.ter * COMPARISON_YEARS;
   return etfs.reduce<T | undefined>((best, e) => (!best || cost(e) < cost(best) ? e : best), undefined);
 }
+
+const BY_ISIN = new Map(PEA_INDICES.flatMap((g) => g.etfs.map((e) => [e.isin, e])));
+
+/** ETF de la liste vérifiée, par ISIN */
+export const knownEtf = (isin: string): PeaEtf | undefined => BY_ISIN.get(isin);

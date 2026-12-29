@@ -1,208 +1,152 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { AllocationCard } from "@/components/mon-pea/allocation-card";
-import { BuyCard } from "@/components/mon-pea/buy-card";
-import { ChangesCard } from "@/components/mon-pea/changes-card";
-import { DepositsCard } from "@/components/mon-pea/deposits-card";
-import { BackupButton } from "@/components/mon-pea/backup-button";
+import { useEffect } from "react";
+import Link from "next/link";
+import { BuyCard, type Undo } from "@/components/mon-pea/buy-card";
 import { ImportZone } from "@/components/mon-pea/import-zone";
-import { MarketTiming } from "@/components/mon-pea/market-timing";
-import { PositionChart } from "@/components/mon-pea/position-chart";
-import { PositionsTable } from "@/components/mon-pea/positions-table";
-import { SummaryTiles } from "@/components/mon-pea/summary-tiles";
-import { Button } from "@/components/ui/button";
-import { useHistories } from "@/hooks/use-histories";
+import { PeaValue } from "@/components/mon-pea/pea-value";
+import { PositionsList } from "@/components/mon-pea/positions-list";
+import { PurchasesCard } from "@/components/mon-pea/purchases-card";
 import { useLocalStore } from "@/hooks/use-local-store";
 import { useMarketState } from "@/hooks/use-market-state";
+import { usePlan } from "@/hooks/use-plan";
+import { usePositions } from "@/hooks/use-positions";
+import { BEFORE_PURCHASE_KEY, useSnapshots } from "@/hooks/use-snapshots";
 import type { PeaPosition } from "@/lib/boursobank-export";
-import { fmtDay, fmtPrice, fmtShares, fmtTime } from "@/lib/pea-format";
-import { SHOWN_ORDER_KEY } from "@/lib/pea-target";
 import type { MarketState } from "@/lib/market-state";
+import { fmtDay } from "@/lib/pea-format";
+import { recordPurchases, type PeaSnapshot, type Purchase } from "@/lib/pea-holdings";
 import {
-  addSnapshot,
-  newerSameDay,
-  recordPurchases,
-  revalue,
-  type PeaSnapshot,
-  type Purchase,
-} from "@/lib/pea-holdings";
+  closeMonth,
+  completeMonth,
+  startFromMonth,
+  type PeaPlan,
+  type PlannedPurchase,
+} from "@/lib/pea-plan";
 
-const NO_SNAPSHOTS: PeaSnapshot[] = [];
 const NO_POSITIONS: PeaPosition[] = [];
 
-interface Recorded {
-  purchases: Purchase[];
-  left: number;
-  /** État d'avant, pour annuler */
+/** De quoi annuler le dernier achat noté, ou le mois marqué comme fait */
+interface BeforePurchase {
+  /** Date du relevé après cette action : plus d'annulation si un autre l'a suivi */
+  recordedAt: string;
   snapshots: PeaSnapshot[];
-  budget: number;
+  plan: PeaPlan;
 }
 
 export function MonPeaClient() {
-  const { value: snapshots, save } = useLocalStore("pea_snapshots", NO_SNAPSHOTS);
-  const { value: budget = 0, save: saveBudget } = useLocalStore<number>("pea_budget", 0);
-  const { save: saveShownOrder } = useLocalStore(SHOWN_ORDER_KEY, null);
-  const [recorded, setRecorded] = useState<Recorded | null>(null);
+  const { snapshots, save, add, importExport } = useSnapshots();
+  const { plan, save: savePlan } = usePlan();
+  const { value: before, save: saveBefore } = useLocalStore<BeforePurchase | null>(
+    BEFORE_PURCHASE_KEY,
+    null,
+  );
   const market = useMarketState();
+
+  // Les versements se comptent à partir du premier mois où la somme est saisie
+  useEffect(() => {
+    if (plan.amount > 0 && !plan.done) savePlan(startFromMonth(plan, new Date()));
+  }, [plan, savePlan]);
 
   if (!snapshots) {
     return <div className="h-48 animate-pulse rounded-xl bg-muted" />;
   }
 
   const latest = snapshots.at(-1);
-  const importSnapshot = (added: PeaSnapshot) => {
-    // Demande au navigateur de ne pas effacer ces données s'il manque de place
-    void navigator.storage?.persist?.();
-    setRecorded(null);
-    return save(addSnapshot(snapshots, added));
-  };
-  const importExport = (added: PeaSnapshot) => {
-    const newer = newerSameDay(snapshots, added);
-    if (
-      newer &&
-      !window.confirm(
-        `Cet export est plus ancien que vos positions enregistrées à ${fmtTime(newer.date)}. Les remplacer ? Un achat noté depuis serait perdu.`,
-      )
-    ) {
-      return true;
-    }
-    return importSnapshot(added);
-  };
-  const record = (positions: PeaPosition[], purchases: Purchase[], left: number) => {
-    const added = {
-      date: new Date().toISOString(),
-      positions: recordPurchases(positions, purchases),
-    };
-    if (!importSnapshot(added)) return;
-    saveBudget(null);
-    setRecorded({ purchases, left, snapshots, budget });
+
+  const record = (positions: PeaPosition[], purchases: Purchase[], on: Date, extra: number) => {
+    const recordedAt = new Date().toISOString();
+    if (!add({ date: recordedAt, positions: recordPurchases(positions, purchases) })) return;
+    savePlan(completeMonth(plan, purchases, on, extra));
+    saveBefore({ recordedAt, snapshots, plan });
     window.scrollTo({ top: 0 });
   };
-  const undo = () => {
-    if (!recorded) return;
-    save(recorded.snapshots.length > 0 ? recorded.snapshots : null);
-    saveBudget(recorded.budget);
-    setRecorded(null);
-  };
+  const undoesPurchase = !!before && before.plan.purchases.length < plan.purchases.length;
+  // Marquer un mois comme fait ne touche pas aux relevés : un nouvel export n'y change rien
+  const undo: Undo | undefined =
+    before && (!undoesPurchase || before.recordedAt === latest?.date)
+      ? {
+          purchase: undoesPurchase,
+          run: () => {
+            if (undoesPurchase) save(before.snapshots.length > 0 ? before.snapshots : null);
+            savePlan({ ...before.plan, amount: plan.amount });
+            saveBefore(null);
+          },
+        }
+      : undefined;
 
   if (!latest) {
     // Sans export, les achats sont calculés pour un PEA encore vide
     return (
-      <div className="space-y-6">
+      <>
         <ImportZone onImport={importExport} />
         <BuyCard
           positions={NO_POSITIONS}
           market={market}
-          onRecord={(purchases, left) => record(NO_POSITIONS, purchases, left)}
+          onRecord={(purchases, on, extra) => record(NO_POSITIONS, purchases, on, extra)}
         />
-        <MarketTiming market={market} />
-        <AllocationCard positions={NO_POSITIONS} />
-      </div>
+      </>
     );
   }
 
   return (
-    <div className="space-y-6">
-      {recorded && <RecordedNotice recorded={recorded} onUndo={undo} />}
-      <PeaDashboard
-        key={latest.date}
-        snapshot={latest}
-        previous={snapshots.at(-2)}
-        market={market}
-        onRecord={record}
-      />
-      <ImportZone onImport={importExport} compact />
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-        <span>
-          {snapshots.length === 1
-            ? "1 relevé enregistré sur cet appareil."
-            : `${snapshots.length} relevés enregistrés sur cet appareil, depuis le ${fmtDay(snapshots[0].date)}.`}{" "}
-          La sauvegarde sert à les retrouver sur un autre.
-        </span>
-        <div className="flex flex-wrap gap-2">
-          <BackupButton />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              if (!window.confirm("Effacer toutes vos positions enregistrées sur cet appareil ?")) return;
-              setRecorded(null);
-              saveShownOrder(null);
-              save(null);
-            }}
-          >
-            Effacer mes positions
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function RecordedNotice({
-  recorded: { purchases, left },
-  onUndo,
-}: {
-  recorded: Recorded;
-  onUndo: () => void;
-}) {
-  return (
-    <div
-      role="status"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 text-sm"
-    >
-      <p>
-        <strong>Achat enregistré :</strong>{" "}
-        {purchases.map((p) => `${fmtShares(p.quantity)} de ${p.name}`).join(", ")}.{" "}
-        {left >= 1 && `Il reste ${fmtPrice(left)}, à ajouter à votre prochain versement.`}
-      </p>
-      <Button variant="outline" size="sm" onClick={onUndo}>
-        Annuler
-      </Button>
-    </div>
+    <PeaDashboard
+      key={latest.date}
+      snapshot={latest}
+      purchases={plan.purchases}
+      market={market}
+      onRecord={record}
+      undo={undo}
+      onClose={() => {
+        saveBefore({ recordedAt: latest.date, snapshots, plan });
+        savePlan(closeMonth(plan, new Date()));
+      }}
+    />
   );
 }
 
 function PeaDashboard({
   snapshot,
-  previous,
+  purchases,
   market,
   onRecord,
+  undo,
+  onClose,
 }: {
   snapshot: PeaSnapshot;
-  previous?: PeaSnapshot;
+  purchases: PlannedPurchase[];
   market: MarketState | null;
-  onRecord: (positions: PeaPosition[], purchases: Purchase[], left: number) => void;
+  onRecord: (positions: PeaPosition[], purchases: Purchase[], on: Date, extra: number) => void;
+  undo?: Undo;
+  onClose: () => void;
 }) {
-  const { histories, failed, retry } = useHistories(snapshot);
-  const { positions, date } = useMemo(() => {
-    const latest = revalue(snapshot, histories);
-    return { ...latest, positions: latest.positions.toSorted((a, b) => b.amount - a.amount) };
-  }, [snapshot, histories]);
-  // Un achat est ajouté aux positions réévaluées : il faut donc tous les cours
-  const priced = snapshot.positions.every((p) => p.isin in histories);
-  const [selectedIsin, setSelectedIsin] = useState(positions[0].isin);
-  const selected = positions.find((p) => p.isin === selectedIsin) ?? positions[0];
+  const { positions, date, move, histories, priced, liveFailed, retry } = usePositions(
+    snapshot,
+    purchases,
+  );
 
   return (
     <>
+      <PeaValue positions={positions} date={date} move={move} liveFailed={liveFailed} />
       <BuyCard
         positions={positions}
         market={market}
         exportDate={snapshot.date}
-        onRecord={
-          priced ? (purchases, left) => onRecord(positions, purchases, left) : undefined
-        }
-        onRetry={failed ? retry : undefined}
+        onRecord={priced ? (bought, on, extra) => onRecord(positions, bought, on, extra) : undefined}
+        onRetry={retry}
+        undo={undo}
+        onClose={onClose}
       />
-      <SummaryTiles positions={positions} date={date} />
-      <MarketTiming market={market} />
-      <AllocationCard positions={positions} />
-      {previous && <ChangesCard before={previous} after={snapshot} />}
-      <PositionsTable positions={positions} selectedIsin={selected.isin} onSelect={setSelectedIsin} />
-      <PositionChart position={selected} prices={histories[selected.isin]} />
-      <DepositsCard />
+      <PositionsList positions={positions} move={move} histories={histories} />
+      <PurchasesCard purchases={purchases} onUndo={undo?.purchase ? undo.run : undefined} />
+      <p className="text-sm text-muted-foreground">
+        Parts relevées le {fmtDay(snapshot.date)}, hors espèces du PEA et gains déjà réalisés. Vous
+        avez vendu ou acheté sans le noter ici ?{" "}
+        <Link href="/reglages#positions" className="underline underline-offset-4">
+          Importez un nouvel export
+        </Link>
+        .
+      </p>
     </>
   );
 }

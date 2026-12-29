@@ -1,5 +1,4 @@
 import { ChevronDown } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -9,7 +8,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { MarketState } from "@/lib/market-state";
-import { fmtSignedRate } from "@/lib/pea-format";
+import { fmtDay, fmtPrice, fmtAmount, fmtSignedRate, fmtWeight } from "@/lib/pea-format";
 
 /** Tous les chiffres viennent de scripts/backtest-regles-achat.mjs, lancé le 29/12/2026. */
 const MARKETS = ["Monde", "S&P 500", "CAC 40", "Nikkei"];
@@ -44,53 +43,71 @@ const LONG_WAITS: Rule[] = [
   { rule: "Tout vendre en marché baissier", results: [-0.446, -0.338, -0.318, -0.186] },
 ];
 
-export function MarketTiming({ market }: { market: MarketState | null }) {
+/** Perte moyenne à attendre pendant le mois en marché haussier, sur le MSCI World et le S&P 500 */
+const WAITING_COST = 0.003;
+
+/** Réponse à « pourquoi ne pas attendre ? », repliée dans la carte du mois. */
+export function MarketTiming({ market, budget }: { market: MarketState | null; budget: number }) {
   const mode = market?.mode ?? "haussier";
 
   return (
-    <Card className="py-0 max-sm:py-0">
-      <details className="group">
-        <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-2 px-6 font-semibold max-sm:px-4">
-          Pourquoi ne pas attendre ? Les chiffres
-          <ChevronDown aria-hidden className="size-4 shrink-0 group-open:rotate-180" />
-        </summary>
-        <CardContent className="space-y-6 pb-6">
-          <section className="space-y-3">
-            <h3 className="text-sm font-medium">Attendre dans le mois, en marché {mode}</h3>
-            <RuleTable rules={WITHIN_MONTH[mode]} />
-            <p className="text-sm">
-              {mode === "haussier"
-                ? "Attendre a coûté sur le MSCI World et le S&P 500, et n'a rien rapporté de net sur les deux autres."
-                : "Tous ces écarts sont dans la marge d'erreur : aucune façon d'attendre ne se détache."}
-            </p>
-          </section>
-          <section className="space-y-3">
-            <h3 className="text-sm font-medium">Attendre plus longtemps : effet sur le capital final</h3>
-            <RuleTable rules={LONG_WAITS} />
-            <p className="text-sm">
-              Aucune règle ne fait mieux partout. Les gains tiennent en moins de 1 %, les pertes vont
-              bien au-delà.
-            </p>
-          </section>
-          <p className="text-sm">
-            Le mode du marché prédit mal la suite. Depuis 1950, le S&amp;P 500 a monté sur les 12
-            mois suivants dans 72 % des cas en marché haussier, et dans 64 % des cas en marché
-            baissier.
+    <details className="group rounded-lg border text-sm">
+      <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-2 px-4 font-medium">
+        Pourquoi ne pas attendre ?
+        <ChevronDown aria-hidden className="size-4 shrink-0 group-open:rotate-180" />
+      </summary>
+      <div className="space-y-6 px-4 pb-4">
+        {market && (
+          <p>
+            Au {fmtDay(market.date)}, le MSCI World est{" "}
+            {fmtWeight(Math.abs(market.fromAverage) * 100)}{" "}
+            {mode === "haussier" ? "au-dessus" : "en dessous"} de sa moyenne sur 200 jours
+            {market.fromHigh > -0.005
+              ? " et à son plus haut d'un an."
+              : ` et ${fmtWeight(-market.fromHigh * 100)} sous son plus haut d'un an.`}{" "}
+            {mode === "haussier" &&
+              `Dans ce cas, étaler l'achat sur le mois ou guetter une baisse a fait perdre environ 0,3 % en moyenne, soit ${fmtPrice(budget * WAITING_COST)} sur ${fmtAmount(budget)}.`}
           </p>
-          <p className="text-sm">
-            Le jour du mois compte peu lui aussi. Sur un ETF MSCI World acheté chaque mois de 2009 à
-            2026, le meilleur jour a rapporté 0,75 % de plus que le pire, sur toute la période.
+        )}
+        <p>
+          Entre 15&nbsp;h&nbsp;30 et 17&nbsp;h&nbsp;30, New York est ouverte aussi : l&apos;écart entre
+          prix d&apos;achat et prix de vente est en général plus faible.
+        </p>
+        <section className="space-y-3">
+          <h3 className="text-sm font-medium">Attendre dans le mois, en marché {mode}</h3>
+          <RuleTable rules={WITHIN_MONTH[mode]} />
+          <p>
+            {mode === "haussier"
+              ? "Attendre a coûté sur le MSCI World et le S&P 500, et n'a rien rapporté de net sur les deux autres."
+              : "Tous ces écarts sont dans la marge d'erreur : aucune façon d'attendre ne se détache."}
           </p>
-          <p className="text-xs text-muted-foreground">
-            Marché haussier : cours au-dessus de sa moyenne sur 200 jours. L&apos;ordre 2 % sous le
-            cours devient un achat en fin de mois s&apos;il n&apos;est pas exécuté. Capital final :
-            résultat médian sur toutes les périodes de 15 ans disponibles (10 ans pour Monde, depuis
-            2010), frais de 0,5 % compris. CAC 40 et Nikkei hors dividendes, ce qui avantage
-            l&apos;attente. Les performances passées ne préjugent pas des performances futures.
+        </section>
+        <section className="space-y-3">
+          <h3 className="text-sm font-medium">Attendre plus longtemps : effet sur le capital final</h3>
+          <RuleTable rules={LONG_WAITS} />
+          <p>
+            Aucune règle ne fait mieux partout. Les gains tiennent en moins de 1 %, les pertes vont
+            bien au-delà.
           </p>
-        </CardContent>
-      </details>
-    </Card>
+        </section>
+        <p>
+          Le mode du marché prédit mal la suite. Depuis 1950, le S&amp;P 500 a monté sur les 12
+          mois suivants dans 72 % des cas en marché haussier, et dans 64 % des cas en marché
+          baissier.
+        </p>
+        <p>
+          Le jour du mois compte peu lui aussi. Sur un ETF MSCI World acheté chaque mois de 2009 à
+          2026, le meilleur jour a rapporté 0,75 % de plus que le pire, sur toute la période.
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Marché haussier : cours au-dessus de sa moyenne sur 200 jours. L&apos;ordre 2 % sous le
+          cours devient un achat en fin de mois s&apos;il n&apos;est pas exécuté. Capital final :
+          résultat médian sur toutes les périodes de 15 ans disponibles (10 ans pour Monde, depuis
+          2010), frais de 0,5 % compris. CAC 40 et Nikkei hors dividendes, ce qui avantage
+          l&apos;attente. Les performances passées ne préjugent pas des performances futures.
+        </p>
+      </div>
+    </details>
   );
 }
 

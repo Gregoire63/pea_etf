@@ -43,39 +43,6 @@ export function newerSameDay(snapshots: PeaSnapshot[], added: PeaSnapshot): PeaS
   return snapshots.find((s) => day(s) === day(added) && s.date > added.date);
 }
 
-export interface PeaChange {
-  isin: string;
-  name: string;
-  /** Parts achetées (> 0) ou vendues (< 0) entre les deux exports */
-  quantity: number;
-  /** Prix moyen des achats, déduit de la hausse du montant investi. null pour une vente. */
-  unitPrice: number | null;
-}
-
-/** Achats et ventes déduits de deux exports successifs. */
-export function diffSnapshots(before: PeaSnapshot, after: PeaSnapshot): PeaChange[] {
-  const previous = new Map(before.positions.map((p) => [p.isin, p]));
-  const current = new Map(after.positions.map((p) => [p.isin, p]));
-  const changes: PeaChange[] = [];
-
-  for (const isin of new Set([...current.keys(), ...previous.keys()])) {
-    const a = previous.get(isin);
-    const b = current.get(isin);
-    const quantity = (b?.quantity ?? 0) - (a?.quantity ?? 0);
-    // Les quantités de l'export sont arrondies au centième
-    if (Math.abs(quantity) < 0.015) continue;
-
-    const costChange = (b ? positionCost(b) : 0) - (a ? positionCost(a) : 0);
-    changes.push({
-      isin,
-      name: (b ?? a)!.name,
-      quantity,
-      unitPrice: quantity > 0 ? costChange / quantity : null,
-    });
-  }
-  return changes;
-}
-
 /** Répartition cible : pourcentage par ISIN. */
 export type PeaTarget = Record<string, number>;
 

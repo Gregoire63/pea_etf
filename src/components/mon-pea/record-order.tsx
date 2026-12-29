@@ -6,10 +6,15 @@ import { Input } from "@/components/ui/input";
 import { useLocalStore } from "@/hooks/use-local-store";
 import { estimateTradeFee, getBrokerById } from "@/lib/brokers";
 import { fmtPrice, fmtShares, fmtTime, fmtWeekday } from "@/lib/pea-format";
+import { parisDay } from "@/lib/market-hours";
 import type { Purchase } from "@/lib/pea-holdings";
+import { isUnsettledOrder } from "@/lib/pea-plan";
 import { SHOWN_ORDER_KEY } from "@/lib/pea-target";
 
 const BROKER = getBrokerById("boursobank")!;
+
+/** Une année tapée sur deux chiffres donne l'an 26 */
+const FIRST_DAY = "2020-01-01";
 
 export interface OrderLine {
   isin: string;
@@ -21,7 +26,7 @@ export interface OrderLine {
 }
 
 /** Dernier ordre affiché, avec les données dont il dépend */
-interface ShownOrder {
+export interface ShownOrder {
   at: string;
   budget: number;
   exportDate?: string;
@@ -44,22 +49,32 @@ interface Props {
   lines: OrderLine[];
   budget: number;
   exportDate?: string;
-  /** `left` : somme non dépensée. Absent tant que les cours ne sont pas chargés. */
-  onRecord?: (purchases: Purchase[], left: number) => void;
+  /** Dernier mois soldé : AAAA-MM */
+  settled?: string;
+  /** Achats faits le `on`. Absent tant que les cours ne sont pas chargés. */
+  onRecord?: (purchases: Purchase[], on: Date) => void;
   /** Présent si un cours n'a pas répondu */
   onRetry?: () => void;
 }
 
 /** Ajoute un achat aux positions, après vérification du nombre de parts et du prix payé. */
-export function RecordOrder({ lines, budget, exportDate, onRecord, onRetry }: Props) {
+export function RecordOrder({ lines, budget, exportDate, settled, onRecord, onRetry }: Props) {
   const { value: shown, save: saveShown } = useLocalStore<ShownOrder | null>(SHOWN_ORDER_KEY, null);
   const [draft, setDraft] = useState<DraftLine[] | null>(null);
+  /** Jour de l'achat : AAAA-MM-JJ */
+  const [day, setDay] = useState("");
+  const today = parisDay(new Date());
 
   // Au départ vers BoursoBank, on garde l'ordre affiché : au retour, les cours auront
   // bougé et le calcul peut donner une part de plus ou de moins que l'ordre passé.
   // S'il diffère du calcul actuel, on demande s'il a été passé et rien ne le remplace avant.
-  const valid = shown?.budget === budget && shown.exportDate === exportDate;
-  const pending = valid && !sameOrder(shown.lines, lines) ? shown : null;
+  const pending =
+    shown?.exportDate === exportDate &&
+    shown &&
+    (isUnsettledOrder(shown.at, settled, new Date()) ||
+      (shown.budget === budget && !sameOrder(shown.lines, lines)))
+      ? shown
+      : null;
 
   useEffect(() => {
     if (draft || pending || lines.length === 0) return;
@@ -88,7 +103,8 @@ export function RecordOrder({ lines, budget, exportDate, onRecord, onRetry }: Pr
   }
 
   if (!draft) {
-    const open = () =>
+    const open = () => {
+      setDay(pending ? parisDay(new Date(pending.at)) : today);
       setDraft(
         (pending?.lines ?? lines).map((l) => ({
           ...l,
@@ -97,6 +113,7 @@ export function RecordOrder({ lines, budget, exportDate, onRecord, onRetry }: Pr
           quote: lines.find((current) => current.isin === l.isin)?.price ?? l.price,
         })),
       );
+    };
     if (pending) {
       return (
         <div className="space-y-3 rounded-lg border p-4 text-sm">
@@ -140,6 +157,8 @@ export function RecordOrder({ lines, budget, exportDate, onRecord, onRetry }: Pr
   const bought = purchases.filter((p) => p.quantity > 0);
   const complete =
     bought.length > 0 &&
+    day >= FIRST_DAY &&
+    day <= today &&
     purchases.every((p) => Number.isInteger(p.quantity) && p.quantity >= 0) &&
     bought.every((p) => p.price > 0);
   const spent = bought.reduce((s, p) => s + p.quantity * p.price + p.fee, 0);
@@ -154,13 +173,26 @@ export function RecordOrder({ lines, budget, exportDate, onRecord, onRetry }: Pr
         e.preventDefault();
         if (!complete || !onRecord) return;
         saveShown(null);
-        onRecord(bought, budget - spent);
+        // Midi évite qu'un fuseau horaire change le jour
+        onRecord(bought, day === today ? new Date() : new Date(`${day}T12:00`));
       }}
     >
       <p>
         Vérifiez avec l&apos;avis d&apos;opéré de BoursoBank, le reçu de l&apos;achat. Mettez 0 part si
         un ordre n&apos;est pas passé.
       </p>
+      <label className="block space-y-1 sm:max-w-40">
+        <span className="text-muted-foreground">Jour de l&apos;achat</span>
+        <Input
+          type="date"
+          required
+          min={FIRST_DAY}
+          max={today}
+          value={day}
+          className="h-11 sm:h-9"
+          onChange={(e) => setDay(e.target.value)}
+        />
+      </label>
       {draft.map((line, i) => (
         <fieldset key={line.isin} className="space-y-2">
           <legend className="font-medium">{line.name}</legend>

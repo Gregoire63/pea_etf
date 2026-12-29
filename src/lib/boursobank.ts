@@ -1,4 +1,4 @@
-import type { PricePoint } from "@/types/etf";
+import type { LiveQuote } from "@/lib/live-quotes";
 
 // Note: malgré le rebranding BoursoBank, les pages bourse/trackers
 // sont toujours servies depuis boursorama.com
@@ -14,6 +14,9 @@ export interface BoursobankQuote {
   open?: number;
   high?: number;
   low?: number;
+  previousClose?: number;
+  /** Dernier échange, heure de Paris : « 2026-12-29 17:35:26 » */
+  at?: string;
 }
 
 export interface BoursobankHolding {
@@ -77,6 +80,8 @@ function extractLiveQuote(html: string, symbol: string): BoursobankQuote | undef
         volume: q.totalVolume,
         high: q.high,
         low: q.low,
+        previousClose: q.previousClose,
+        at: q.tradeDate,
       };
     } catch {
       // Bloc illisible : on essaie le suivant
@@ -90,6 +95,60 @@ function extractNum(html: string, pattern: RegExp): number | undefined {
   const m = html.match(pattern);
   if (!m?.[1]) return undefined;
   return parseNum(m[1]);
+}
+
+const extractIsin = (html: string) => html.match(/"fv_code_isin":"([A-Z0-9]{12})_/)?.[1];
+
+/** Symbole Euronext Paris, avec ou sans suffixe de place : CW8, CW8.PA */
+export const isTicker = (ticker: string) => /^[A-Z0-9]{2,6}(\.[A-Z]{1,3})?$/i.test(ticker);
+
+/** Bien au-dessus d'un usage normal (une douzaine de fiches par ouverture) */
+const MAX_READS_PER_MINUTE = 60;
+let reads = { minute: 0, count: 0 };
+
+/**
+ * À demander avant de lire une fiche pour une route publique : sans plafond, une boucle
+ * d'appels ferait bloquer le serveur par Boursorama, et plus personne n'aurait de cours.
+ */
+export function mayReadPage(): boolean {
+  const minute = Math.floor(Date.now() / 60_000);
+  if (reads.minute !== minute) reads = { minute, count: 0 };
+  return ++reads.count <= MAX_READS_PER_MINUTE;
+}
+
+const LIVE_MS = 45 * 1000;
+const liveQuotes = new Map<string, { at: number; quote: Promise<LiveQuote | null> }>();
+
+/** Cours Euronext en temps réel, lu au plus toutes les 45 s par titre. null : fiche illisible ou trop de lectures. */
+export function getLiveQuote(ticker: string): Promise<LiveQuote | null> {
+  const known = liveQuotes.get(ticker);
+  if (known && Date.now() - known.at < LIVE_MS) return known.quote;
+  if (!mayReadPage()) return known?.quote ?? Promise.resolve(null);
+
+  const quote = readLiveQuote(ticker).catch((error) => {
+    console.warn(`[Boursobank] Cours en direct de ${ticker} :`, error);
+    return null;
+  });
+  if (liveQuotes.size > 500) liveQuotes.clear();
+  liveQuotes.set(ticker, { at: Date.now(), quote });
+  return quote;
+}
+
+async function readLiveQuote(ticker: string): Promise<LiveQuote | null> {
+  const res = await fetch(getBoursoUrl(ticker), {
+    headers: HEADERS,
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const html = await res.text();
+  const quote = extractLiveQuote(html, getBoursoTicker(ticker));
+  if (!quote?.price || !quote.previousClose || !quote.at) return null;
+  return {
+    isin: extractIsin(html),
+    price: quote.price,
+    previousClose: quote.previousClose,
+    at: quote.at,
+  };
 }
 
 export async function scrapeBoursobank(ticker: string): Promise<BoursobankData> {
@@ -109,7 +168,7 @@ export async function scrapeBoursobank(ticker: string): Promise<BoursobankData> 
 
     const html = await res.text();
     result.boursomarkets = html.includes('title="Produit Boursomarkets"');
-    result.isin = html.match(/"fv_code_isin":"([A-Z0-9]{12})_/)?.[1];
+    result.isin = extractIsin(html);
     result.peaEligible = html.match(/"fv_eligibilite":\[([^\]]*)\]/)?.[1].includes('"PEA"');
     result.quote = extractLiveQuote(html, getBoursoTicker(ticker));
 
@@ -256,77 +315,5 @@ export async function scrapeBoursobank(ticker: string): Promise<BoursobankData> 
   } catch (e: unknown) {
     result.error = e instanceof Error ? e.message : "Erreur réseau";
     return result;
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Historical prices fallback (Boursorama chart API)
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Fetches historical weekly prices from Boursorama's chart endpoint.
- * Used as fallback when Yahoo Finance returns no data (delisted symbols).
- *
- * @param yahooTicker - Ticker in Yahoo format (e.g. "UIMT.PA")
- * @param yearsBack - Number of years of history to fetch (max ~10)
- */
-export async function fetchBoursoHistoricalPrices(
-  yahooTicker: string,
-  yearsBack: number = 5,
-): Promise<PricePoint[]> {
-  const symbol = getBoursoTicker(yahooTicker);
-  // length = nombre de points hebdomadaires (~52 par an)
-  const length = Math.min(yearsBack * 52, 520);
-
-  // Endpoint EOD (End of Day) avec period=0 (daily) — on sous-échantillonnera en weekly
-  const url = `${BASE}/bourse/action/graph/ws/GetTicksEOD?symbol=${symbol}&length=${length}&period=0&guid=`;
-
-  try {
-    const res = await fetch(url, {
-      headers: {
-        ...HEADERS,
-        Accept: "application/json, text/javascript, */*; q=0.01",
-        "X-Requested-With": "XMLHttpRequest",
-        Referer: `${BASE}/bourse/trackers/cours/${symbol}/`,
-      },
-      signal: AbortSignal.timeout(15_000),
-    });
-
-    if (!res.ok) return [];
-
-    const json = await res.json();
-
-    // Format: { d: [ { d: "2024-01-15", o: 10.5, h: 11, l: 10, c: 10.8, v: 1234 }, ... ] }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const ticks: any[] = json?.d ?? [];
-    if (!Array.isArray(ticks) || ticks.length === 0) return [];
-
-    // Convertir en PricePoint et sous-échantillonner ~1 point par semaine
-    const daily: PricePoint[] = ticks
-      .filter((t) => t?.d && typeof t.c === "number" && t.c > 0)
-      .map((t) => ({
-        date: typeof t.d === "string" ? t.d.split("T")[0] : new Date(t.d).toISOString().split("T")[0],
-        close: t.c,
-      }));
-
-    if (daily.length === 0) return [];
-
-    // Sous-échantillonnage hebdomadaire : garder 1 point par semaine (le dernier jour)
-    const weekly: PricePoint[] = [];
-    let lastWeek = -1;
-    for (const p of daily) {
-      const d = new Date(p.date);
-      const week = Math.floor(d.getTime() / (7 * 86_400_000));
-      if (week !== lastWeek) {
-        weekly.push(p);
-        lastWeek = week;
-      }
-    }
-
-    console.info(`[Boursorama] ${yahooTicker} → ${weekly.length} weekly prices (fallback)`);
-    return weekly;
-  } catch (e) {
-    console.warn(`[Boursorama] Failed to fetch history for ${yahooTicker}:`, e);
-    return [];
   }
 }

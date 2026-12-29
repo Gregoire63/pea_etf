@@ -5,7 +5,6 @@ import {
   addSnapshot,
   computeAllocation,
   computeTotals,
-  diffSnapshots,
   historyMatches,
   newerSameDay,
   recordPurchases,
@@ -90,21 +89,6 @@ test("remplace l'export du même jour et garde l'ordre", () => {
     .reduce(addSnapshot, [] as PeaSnapshot[]);
   assert.deepEqual(list.map((s) => s.date.slice(0, 7)), ["2026-01", "2026-02"]);
   assert.equal(addSnapshot(list, snapshot("2026-02-01T12:00:00.000Z")).length, 2);
-});
-
-test("déduit achats et ventes de deux exports", () => {
-  const before = snapshot("2026-01-01T10:00:00.000Z");
-  // +100 parts achetées 6 € : investi 6 000 → 6 600 ; fonds émergent vendu
-  const after = snapshot(
-    "2026-02-01T10:00:00.000Z",
-    `${HEADER}\nFONDS MONDE;IE0000000001;"1 300,00";5,08;6,00;0;"7 800,00";"1 200,00";18,18`,
-  );
-  const [buy, sell] = diffSnapshots(before, after);
-  assert.equal(buy.quantity, 100);
-  near(buy.unitPrice!, 6);
-  assert.equal(sell.quantity, -60);
-  assert.equal(sell.unitPrice, null);
-  assert.deepEqual(diffSnapshots(before, before), []);
 });
 
 test("écarte un historique qui ne correspond pas au titre", () => {

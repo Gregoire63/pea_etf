@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { scrapeBoursobank } from "@/lib/boursobank";
+import { isTicker, mayReadPage, scrapeBoursobank } from "@/lib/boursobank";
 
 // Cache in-mémoire : 5 minutes par ticker
 const cache = new Map<string, { data: Awaited<ReturnType<typeof scrapeBoursobank>>; ts: number }>();
@@ -10,8 +10,8 @@ export async function GET(
   { params }: { params: Promise<{ ticker: string }> }
 ) {
   const { ticker } = await params;
-  if (!ticker) {
-    return NextResponse.json({ error: "Ticker manquant" }, { status: 400 });
+  if (!isTicker(ticker)) {
+    return NextResponse.json({ error: "Symbole invalide" }, { status: 400 });
   }
 
   const cached = cache.get(ticker);
@@ -19,7 +19,14 @@ export async function GET(
     return NextResponse.json(cached.data);
   }
 
+  if (!mayReadPage()) {
+    return cached
+      ? NextResponse.json(cached.data)
+      : NextResponse.json({ error: "Trop de lectures, réessayez dans une minute" }, { status: 503 });
+  }
+
   const data = await scrapeBoursobank(ticker);
+  if (cache.size > 500) cache.clear();
   cache.set(ticker, { data, ts: Date.now() });
   return NextResponse.json(data);
 }
