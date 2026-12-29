@@ -9,8 +9,6 @@
 
 import type { DataSourceName, DataProvenance } from "@/types/etf";
 import type { BaseCatalogEntry } from "./etf-catalog";
-import type { JustEtfData } from "./justetf";
-import { getAllJustEtfData } from "./justetf";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -35,7 +33,7 @@ function isValidTer(v: number | undefined): v is number {
 
 interface SourceInputs {
   base: BaseCatalogEntry;
-  justEtf?: JustEtfData;
+  justEtf?: BaseCatalogEntry["justEtf"];
   /** Yahoo netExpenseRatio brut (fraction décimale, ex: 0.0020 pour 0.20 %) */
   yahooTerRaw?: number;
   /** Yahoo AUM (netAssets ou marketCap, déjà filtré >0) */
@@ -93,19 +91,9 @@ export interface ResolveAllInputs {
   yahooQuotes: Map<string, Record<string, any> | null>;
 }
 
-export async function resolveAllMetadata(
-  inputs: ResolveAllInputs
-): Promise<Map<string, ResolvedMetadata>> {
+/** Les données JustETF viennent du catalogue, qui vient de les lire : pas de seconde lecture. */
+export function resolveAllMetadata(inputs: ResolveAllInputs): Map<string, ResolvedMetadata> {
   const { catalog, yahooQuotes } = inputs;
-  const isins = catalog.map((e) => e.isin);
-
-  // ── JustETF est la seule source bloquante ──────────────────────────────
-  const justEtfMap = await getAllJustEtfData(isins).catch((err) => {
-    console.warn("[data-resolver] JustETF indisponible:", err);
-    return new Map<string, JustEtfData>();
-  });
-
-  // Résoudre chaque ETF avec JustETF + Yahoo
   const results = new Map<string, ResolvedMetadata>();
   const sourceStats: Record<DataSourceName, number> = { justetf: 0, boursobank: 0, yahoo: 0, catalog: 0 };
 
@@ -121,7 +109,7 @@ export async function resolveAllMetadata(
 
     const resolved = resolveOne({
       base,
-      justEtf: justEtfMap.get(base.isin),
+      justEtf: base.justEtf,
       yahooTerRaw,
       yahooAum,
     });

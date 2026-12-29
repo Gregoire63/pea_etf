@@ -15,7 +15,12 @@ import { computeBuyList, type BuyOrder } from "@/lib/buy-list";
 import type { MarketState } from "@/lib/market-state";
 import { PEA_INDICES, cheapestEtf, type PeaEtf, type PeaIndex } from "@/lib/pea-etfs";
 import { fmtAmount, fmtDay, fmtPrice, fmtShares, fmtWeight, shortName } from "@/lib/pea-format";
-import { computeAllocation, type AllocationRow, type PeaTarget } from "@/lib/pea-holdings";
+import {
+  computeAllocation,
+  type AllocationRow,
+  type PeaTarget,
+  type Purchase,
+} from "@/lib/pea-holdings";
 import {
   DEFAULT_TARGET,
   NO_TARGET_ETFS,
@@ -83,11 +88,14 @@ export function BuyCard({
   positions,
   market,
   exportDate,
+  onRecord,
 }: {
   positions: PeaPosition[];
   market: MarketState | null;
   /** Absente si aucun export n'est importé : le PEA est alors supposé vide */
   exportDate?: string;
+  /** Ajoute les achats aux positions. `left` : somme non dépensée. Absent pendant le chargement des cours. */
+  onRecord?: (purchases: Purchase[], left: number) => void;
 }) {
   const { value: budget, save: saveBudget } = useLocalStore("pea_budget", 0);
   const { value: saved, save: saveTarget } = useLocalStore<PeaTarget | null>(TARGET_KEY, null);
@@ -168,14 +176,14 @@ export function BuyCard({
             positions={positions}
             indices={indices}
             quotes={quotes}
+            onRecord={onRecord}
           />
         ) : null}
 
         <p className="text-xs text-muted-foreground">
           L&apos;app applique votre cible, ce n&apos;est pas un conseil.{" "}
-          {exportDate && `Calcul à partir de votre export du ${fmtDay(exportDate)}. `}
-          Frais et minimum par ordre de BoursoBank. Après vos achats, importez un nouvel export pour
-          que le prochain calcul soit juste.
+          {exportDate && `Calcul à partir de vos positions du ${fmtDay(exportDate)}. `}
+          Frais et minimum par ordre de BoursoBank.
         </p>
       </CardContent>
     </Card>
@@ -188,12 +196,14 @@ function Orders({
   positions,
   indices,
   quotes,
+  onRecord,
 }: {
   budget: number;
   rows: AllocationRow[];
   positions: PeaPosition[];
   indices: PeaIndex[];
   quotes: BoursoQuotes;
+  onRecord?: (purchases: Purchase[], left: number) => void;
 }) {
   if (indices.some((g) => g.etfs.some((e) => quotes[e.ticker] === undefined))) {
     return <div className="h-24 animate-pulse rounded-lg bg-muted" />;
@@ -236,6 +246,30 @@ function Orders({
               quantity,
             }))}
           />
+          <div className="space-y-2">
+            <Button
+              className="h-11 w-full sm:h-9 sm:w-auto"
+              disabled={!onRecord}
+              onClick={() =>
+                onRecord?.(
+                  orders.map(({ line: { etf }, quantity, fee }) => ({
+                    isin: etf.isin,
+                    name: etf.name,
+                    quantity,
+                    price: etf.price,
+                    fee,
+                  })),
+                  left,
+                )
+              }
+            >
+              J&apos;ai passé {orders.length > 1 ? "ces ordres" : "cet ordre"}
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              À toucher après l&apos;achat chez BoursoBank : l&apos;app ajoute ces parts à vos
+              positions, sans nouvel export. Elle ne passe aucun ordre.
+            </p>
+          </div>
         </>
       ) : (
         <p className="text-sm">

@@ -9,7 +9,7 @@
  */
 
 import { getCachedEtfs, setCachedEtfs } from "@/lib/cache";
-import { getCatalog, extractIssuer } from "@/lib/etf-catalog";
+import { getCatalog, etfNames, extractIssuer } from "@/lib/etf-catalog";
 import type { BaseCatalogEntry } from "@/lib/etf-catalog";
 import { fetchEtfQuote, fetchHistoricalPrices } from "@/lib/yahoo-finance";
 import { resolveAllMetadata } from "@/lib/data-resolver";
@@ -65,19 +65,7 @@ interface RawEtfData {
 function buildPartialEntry(raw: RawEtfData): EtfRankedEntry {
   const { base, quote, prices } = raw;
 
-  const rawLongName: string = quote?.longName ?? quote?.shortName ?? "";
-  const rawShortName: string = quote?.shortName ?? "";
-  const isRedirect = (s: string) => /^\*\*\s*SEE\b/i.test(s);
-  const longName =
-    isRedirect(rawLongName) || !rawLongName
-      ? isRedirect(rawShortName) || !rawShortName
-        ? base.yahooTicker
-        : rawShortName
-      : rawLongName;
-  const shortName =
-    isRedirect(rawShortName) || !rawShortName
-      ? longName.substring(0, 50)
-      : rawShortName;
+  const { name: longName, shortName } = etfNames(base, quote);
 
   const r1y = clampReturn(annualizedReturn(prices, 1));
   const r3y = clampReturn(annualizedReturn(prices, 3));
@@ -254,7 +242,7 @@ export async function GET() {
         progress: 88,
       });
 
-      const resolvedMap = await resolveAllMetadata({
+      const resolvedMap = resolveAllMetadata({
         catalog,
         yahooQuotes: allQuotes,
       });

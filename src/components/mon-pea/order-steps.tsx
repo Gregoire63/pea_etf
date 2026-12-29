@@ -44,7 +44,10 @@ export function OrderSteps({ purchases }: { purchases: Purchase[] }) {
           S&apos;il n&apos;est pas exécuté le soir, il s&apos;annule : repassez-le le lendemain au
           nouveau prix.
         </li>
-        <li>Une fois l&apos;achat visible dans vos positions, importez un nouvel export ici.</li>
+        <li>
+          Une fois l&apos;ordre exécuté, revenez ici et appuyez sur « J&apos;ai passé{" "}
+          {purchases.length > 1 ? "ces ordres" : "cet ordre"} ».
+        </li>
       </ol>
       <p className="px-4 pb-4 text-xs text-muted-foreground">
         Les intitulés peuvent varier selon la version de BoursoBank. L&apos;AMF présente

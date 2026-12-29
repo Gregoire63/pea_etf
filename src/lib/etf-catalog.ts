@@ -19,6 +19,7 @@ import {
 } from "./euronext";
 import { assessPeaEligibility } from "./pea-eligibility";
 import { scrapeJustEtf, type JustEtfData } from "./justetf";
+import { PartialResult } from "./cache";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -26,6 +27,8 @@ import { scrapeJustEtf, type JustEtfData } from "./justetf";
 
 export type BaseCatalogEntry = {
   isin: string;
+  /** Nom donné par Euronext, utile quand Yahoo n'en a pas */
+  name?: string;
   /** Ticker Yahoo Finance (ex: WPEA.PA) */
   yahooTicker: string;
   category: EtfCategory;
@@ -37,15 +40,18 @@ export type BaseCatalogEntry = {
   replication: "Physical" | "Synthetic";
   leveraged: boolean;
   leverageMultiplier?: number;
+  /** Lu sur JustETF. Absent si la fiche n'a pas répondu : `ter` est alors une estimation. */
+  justEtf?: Pick<JustEtfData, "ter" | "fundSizeEur">;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SEED_CATALOG — fallback si Euronext est inaccessible
-// Correspond aux 7 ETFs utilisés dans FALLBACK_ETF de portfolio-strategy.ts
+// ETFs de FALLBACK_ETF (portfolio-strategy.ts), et DCAM que Mon PEA propose
 // ─────────────────────────────────────────────────────────────────────────────
 
 export const SEED_CATALOG: BaseCatalogEntry[] = [
   { isin: "IE0002XZSHO1", yahooTicker: "WPEA.PA",  category: "World",    index: "MSCI World",                   ter: 0.0020, distribution: "ACC",  replication: "Synthetic", leveraged: false },
+  { isin: "FR001400U5Q4", yahooTicker: "DCAM.PA",  category: "World",    index: "MSCI World",                   ter: 0.0020, distribution: "ACC",  replication: "Synthetic", leveraged: false },
   { isin: "IE000DQLYVB9", yahooTicker: "SPEA.PA",  category: "US",       index: "S&P 500",                      ter: 0.0010, distribution: "ACC",  replication: "Synthetic", leveraged: false },
   { isin: "FR0011871128", yahooTicker: "PSP5.PA",  category: "US",       index: "S&P 500",                      ter: 0.0012, distribution: "ACC",  replication: "Synthetic", leveraged: false },
   { isin: "FR0011550193", yahooTicker: "ETZ.PA",   category: "Europe",   index: "STOXX Europe 600",             ter: 0.0019, distribution: "ACC",  replication: "Synthetic", leveraged: false },
@@ -70,7 +76,6 @@ const g = globalThis as unknown as {
 /**
  * La construction prend 45 s : le résultat est gardé dans le cache de données
  * de Next, commun à toutes les instances et conservé d'un déploiement à l'autre.
- * Une erreur n'y est jamais écrite, donc le dernier bon catalogue reste servi.
  *
  * bind() : la clé du cache contient le code compilé de la fonction, différent
  * dans chaque page. Une fonction liée donne toujours la même clé. Changer le
@@ -78,7 +83,7 @@ const g = globalThis as unknown as {
  */
 const loadCatalog = unstable_cache(
   buildCatalogFromDiscovery.bind(null),
-  ["etf-catalog-1"],
+  ["etf-catalog-2"],
   { revalidate: 24 * 60 * 60 },
 );
 
@@ -86,6 +91,10 @@ export async function getCatalog(): Promise<BaseCatalogEntry[]> {
   if (!g.__catalogPending) {
     g.__catalogPending = loadCatalog()
       .catch((error) => {
+        if (error instanceof PartialResult) {
+          console.warn(`[Catalog] ${error.message}`);
+          return error.value as BaseCatalogEntry[];
+        }
         console.error("[Catalog] Construction impossible, catalogue de secours :", error);
         return SEED_CATALOG;
       })
@@ -103,6 +112,30 @@ export async function getCatalog(): Promise<BaseCatalogEntry[]> {
 
 const JUSTETF_BATCH = 12;
 const JUSTETF_DELAY = 400;
+const JUSTETF_RETRY_DELAY = 5_000;
+
+/** Lit les fiches par petits lots, puis redemande une fois celles qui ont échoué. */
+async function readJustEtf(isins: string[]): Promise<Map<string, JustEtfData>> {
+  const results = new Map<string, JustEtfData>();
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const failed = () => isins.filter((isin) => results.get(isin)?.error);
+
+  const read = async (list: string[]) => {
+    for (let i = 0; i < list.length; i += JUSTETF_BATCH) {
+      if (i > 0) await pause(JUSTETF_DELAY);
+      const batch = await Promise.all(list.slice(i, i + JUSTETF_BATCH).map(scrapeJustEtf));
+      for (const data of batch) results.set(data.isin, data);
+    }
+  };
+
+  await read(isins);
+  if (failed().length > 0) {
+    await pause(JUSTETF_RETRY_DELAY);
+    await read(failed());
+  }
+  console.info(`[JustETF] ${isins.length - failed().length}/${isins.length} fiches lues`);
+  return results;
+}
 
 async function buildCatalogFromDiscovery(): Promise<BaseCatalogEntry[]> {
   console.info("[Catalog] Construction dynamique depuis Euronext…");
@@ -135,59 +168,38 @@ async function buildCatalogFromDiscovery(): Promise<BaseCatalogEntry[]> {
     });
 
   if (candidates.length === 0) {
-    console.warn("[Catalog] 0 PEA candidates trouvés — fallback SEED_CATALOG");
-    return SEED_CATALOG;
+    throw new Error("Aucun ETF éligible au PEA trouvé");
   }
 
   console.info(
     `[Catalog] ${candidates.length} ETFs éligibles PEA — enrichissement JustETF…`,
   );
 
-  // 3. Enrichir par batch avec JustETF (TER, distribution, réplication)
+  // 3. Compléter avec JustETF (TER, encours, distribution, réplication)
   const catalog: BaseCatalogEntry[] = [];
+  const justEtf = await readJustEtf(candidates.map((c) => c.isin));
 
-  for (let i = 0; i < candidates.length; i += JUSTETF_BATCH) {
-    const batch = candidates.slice(i, i + JUSTETF_BATCH);
-    const results = await Promise.all(
-      batch.map((c) =>
-        scrapeJustEtf(c.isin).catch(
-          (): JustEtfData => ({ isin: c.isin, error: "fetch failed" }),
-        ),
-      ),
-    );
+  for (const c of candidates) {
+    if (!c.ticker) continue;
+    const jtf = justEtf.get(c.isin);
+    const isLeveraged = c.category === "Leveraged";
 
-    for (let j = 0; j < batch.length; j++) {
-      const c = batch[j];
-      const jtf = results[j];
-      const yahooTicker = c.ticker ? `${c.ticker}.PA` : "";
-
-      if (!yahooTicker) continue;
-
-      const isLeveraged = c.category === "Leveraged";
-
-      catalog.push({
-        isin: c.isin,
-        yahooTicker,
-        category: c.category,
-        index: c.index ?? c.name,
-        ter: jtf.ter ?? 0.003,
-        distribution: mapDistribution(jtf.distribution ?? c.name),
-        replication: mapReplication(jtf.replication),
-        leveraged: isLeveraged,
-        // « (2x) », ou « (-1x) » pour un fonds inverse
-        ...(isLeveraged
-          ? { leverageMultiplier: Number(c.name.match(/\((-?\d)x\)/i)?.[1] ?? 2) }
-          : {}),
-      });
-    }
-
-    if (i + JUSTETF_BATCH < candidates.length) {
-      await new Promise((r) => setTimeout(r, JUSTETF_DELAY));
-    }
-  }
-
-  if (catalog.length === 0) {
-    throw new Error("Aucun ETF lisible sur JustETF");
+    catalog.push({
+      isin: c.isin,
+      name: c.name,
+      yahooTicker: `${c.ticker}.PA`,
+      category: c.category,
+      index: c.index ?? c.name,
+      ter: jtf?.ter ?? SEED_CATALOG.find((s) => s.isin === c.isin)?.ter ?? 0.003,
+      distribution: mapDistribution(jtf?.distribution ?? c.name),
+      replication: mapReplication(jtf?.replication),
+      leveraged: isLeveraged,
+      // « (2x) », ou « (-1x) » pour un fonds inverse
+      ...(isLeveraged
+        ? { leverageMultiplier: Number(c.name.match(/\((-?\d)x\)/i)?.[1] ?? 2) }
+        : {}),
+      justEtf: { ter: jtf?.ter, fundSizeEur: jtf?.fundSizeEur },
+    });
   }
 
   // 4. Fusionner avec SEED_CATALOG : garantir que les ETFs essentiels
@@ -206,12 +218,34 @@ async function buildCatalogFromDiscovery(): Promise<BaseCatalogEntry[]> {
 
   console.info(`[Catalog] Catalogue dynamique construit : ${catalog.length} ETFs PEA`);
 
+  const withTer = catalog.filter((e) => e.justEtf?.ter !== undefined).length;
+  if (withTer < catalog.length / 2) {
+    throw new PartialResult(catalog, `Frais lus pour ${withTer}/${catalog.length} ETF seulement`);
+  }
   return catalog;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Noms affichés. Yahoo coupe ses noms courts à 31 caractères et n'a parfois que le
+ * symbole : on part du nom long, sinon de celui d'Euronext.
+ */
+export function etfNames(
+  base: BaseCatalogEntry,
+  quote: { longName?: string; shortName?: string } | null | undefined,
+): { name: string; shortName: string } {
+  const name =
+    [quote?.longName, base.name, quote?.shortName].find(
+      (n) => n && n !== base.yahooTicker && !/^\*\*\s*SEE\b/i.test(n),
+    ) ?? base.yahooTicker;
+  const shortName = name
+    .replace(/^(?:Multi Units (?:Luxembourg|France)|Amundi Index Solutions)\s*-\s*/i, "")
+    .replace(/[\s-]+(?:UCITS|ETF)\b.*$/i, "");
+  return { name, shortName };
+}
 
 export function extractIssuer(name: string): string {
   if (/\biShares\b/i.test(name)) return "iShares";

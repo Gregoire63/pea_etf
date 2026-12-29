@@ -1,5 +1,18 @@
 import type { EtfRankedEntry } from "@/types/etf";
 
+/**
+ * Résultat utilisable faute de mieux, une source étant en panne. Lancé comme une erreur
+ * dans un cache durable, il n'y est pas écrit : le dernier résultat complet reste servi.
+ */
+export class PartialResult<T> extends Error {
+  constructor(
+    readonly value: T,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 // globalThis survit au hot-reload (HMR) et aux re-évaluations de module par Turbopack.
 // Sans ça, chaque navigation en dev perd le cache et relance le scraping.
 const g = globalThis as unknown as {

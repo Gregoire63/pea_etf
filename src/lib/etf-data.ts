@@ -9,8 +9,8 @@ import {
   ytdReturn,
 } from "./calculations";
 import { computeScore, computeDynamicBenchmarks } from "./scoring";
-import { getCachedEtfs, setCachedEtfs } from "./cache";
-import { getCatalog, extractIssuer } from "./etf-catalog";
+import { getCachedEtfs, PartialResult, setCachedEtfs } from "./cache";
+import { getCatalog, etfNames, extractIssuer } from "./etf-catalog";
 import { resolveAllMetadata } from "./data-resolver";
 import { getActiveDealsForIssuer } from "./broker-partnerships";
 
@@ -71,8 +71,9 @@ export async function getAllEtfsRanked(): Promise<EtfRankedEntry[]> {
   if (!g.__pendingRefresh) {
     g.__pendingRefresh = loadRanking()
       .catch((error) => {
-        if (error instanceof IncompleteRanking) return error.entries;
-        throw error;
+        if (!(error instanceof PartialResult)) throw error;
+        console.warn(`[ETF data] ${error.message}`);
+        return error.value as EtfRankedEntry[];
       })
       .then((entries) => {
         setCachedEtfs(entries);
@@ -88,19 +89,18 @@ export async function getAllEtfsRanked(): Promise<EtfRankedEntry[]> {
 /** Au-delà, le classement est recalculé en arrière-plan ; l'ancien reste servi. */
 export const RANKING_MAX_AGE_S = 12 * 60 * 60;
 
-/** En dessous, une source est en panne : le résultat sert, mais n'est pas conservé. */
+/** En dessous, Euronext ou Yahoo est en panne. */
 const MIN_ETFS_WITH_RETURN = 50;
-
-class IncompleteRanking extends Error {
-  constructor(readonly entries: EtfRankedEntry[]) {
-    super(`Classement incomplet : ${entries.length} ETF`);
-  }
-}
 
 async function computeCompleteRanking(): Promise<EtfRankedEntry[]> {
   const entries = await computeRanking();
-  if (entries.filter((e) => e.return1y !== null).length < MIN_ETFS_WITH_RETURN) {
-    throw new IncompleteRanking(entries);
+  const withReturn = entries.filter((e) => e.return1y !== null).length;
+  const withTer = entries.filter((e) => e.dataSources?.ter === "justetf").length;
+  if (withReturn < MIN_ETFS_WITH_RETURN || withTer < entries.length / 2) {
+    throw new PartialResult(
+      entries,
+      `Classement incomplet : ${entries.length} ETF, ${withReturn} avec performance, ${withTer} avec frais`,
+    );
   }
   return entries;
 }
@@ -108,7 +108,7 @@ async function computeCompleteRanking(): Promise<EtfRankedEntry[]> {
 /** Le calcul prend une minute : même cache durable que le catalogue, bind() compris. */
 const loadRanking = unstable_cache(
   computeCompleteRanking.bind(null),
-  ["etf-ranking-1"],
+  ["etf-ranking-2"],
   { revalidate: RANKING_MAX_AGE_S },
 );
 
@@ -125,7 +125,7 @@ async function computeRanking(): Promise<EtfRankedEntry[]> {
   // ── Étape 2 : résolution multi-sources (JustETF + BoursoBank + Yahoo) ─
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const typedQuotes = quotes as Map<string, Record<string, any> | null>;
-  const resolvedMap = await resolveAllMetadata({
+  const resolvedMap = resolveAllMetadata({
     catalog,
     yahooQuotes: typedQuotes,
   });
@@ -152,16 +152,7 @@ async function computeRanking(): Promise<EtfRankedEntry[]> {
       continue;
     }
 
-    // Noms depuis Yahoo Finance
-    const rawLongName: string = quote?.longName ?? quote?.shortName ?? "";
-    const rawShortName: string = quote?.shortName ?? "";
-    const isRedirectName = (s: string) => /^\*\*\s*SEE\b/i.test(s);
-    const longName: string = isRedirectName(rawLongName) || !rawLongName
-      ? (isRedirectName(rawShortName) || !rawShortName ? base.yahooTicker : rawShortName)
-      : rawLongName;
-    const shortName: string = isRedirectName(rawShortName) || !rawShortName
-      ? longName.substring(0, 50)
-      : rawShortName;
+    const { name: longName, shortName } = etfNames(base, quote);
 
     // TER et AUM depuis le résolveur multi-sources
     const resolved = resolvedMap.get(base.isin);

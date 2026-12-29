@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { ReloadOnReturn } from "@/components/layout/reload-on-return";
 import { Navbar } from "@/components/layout/navbar";
 import { NavigationProgress } from "@/components/layout/navigation-progress";
 import { ThemeProvider } from "@/components/layout/theme-provider";
@@ -112,6 +113,7 @@ export default function RootLayout({
         <ThemeProvider>
           <TooltipProvider>
             <NavigationProgress />
+            <ReloadOnReturn />
             <Navbar />
             <main className="mx-auto max-w-7xl px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-8">{children}</main>
           </TooltipProvider>

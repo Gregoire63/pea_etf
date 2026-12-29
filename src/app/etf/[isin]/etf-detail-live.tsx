@@ -36,7 +36,7 @@ const SOURCE_LABELS: Record<DataSourceName, { label: string; color: string }> = 
   justetf:    { label: "JustETF",    color: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400" },
   boursobank: { label: "BoursoBank", color: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400" },
   yahoo:      { label: "Yahoo",      color: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" },
-  catalog:    { label: "Catalogue",  color: "bg-gray-100 text-gray-500 dark:bg-gray-800/50 dark:text-gray-400" },
+  catalog:    { label: "Estimation", color: "bg-gray-100 text-gray-500 dark:bg-gray-800/50 dark:text-gray-400" },
 };
 
 function SourceBadge({ source }: { source?: DataSourceName }) {

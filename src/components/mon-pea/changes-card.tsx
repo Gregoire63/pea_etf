@@ -2,14 +2,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { fmtDay, fmtPrice, fmtShares, shortName } from "@/lib/pea-format";
 import { diffSnapshots, type PeaSnapshot } from "@/lib/pea-holdings";
 
-/** Achats et ventes déduits des deux derniers exports. */
+/** Achats et ventes déduits des deux derniers relevés de positions. */
 export function ChangesCard({ before, after }: { before: PeaSnapshot; after: PeaSnapshot }) {
   const changes = diffSnapshots(before, after);
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Depuis l&apos;export du {fmtDay(before.date)}</CardTitle>
+        <CardTitle>Depuis le {fmtDay(before.date)}</CardTitle>
       </CardHeader>
       <CardContent>
         {changes.length === 0 ? (

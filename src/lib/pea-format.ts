@@ -36,6 +36,11 @@ export const fmtQuantity = (v: number) => quantity.format(v);
 /** 29 décembre 2026, 1er janvier 2027 */
 export const fmtDay = (date: string) => day.format(new Date(date)).replace(/^1 /, "1er ");
 
+const weekday = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+
+/** mercredi 30 décembre, vendredi 1er janvier */
+export const fmtWeekday = (date: string) => weekday.format(new Date(date)).replace(/ 1 /, " 1er ");
+
 /** Nom court : l'export donne le nom légal complet (« … UCITS ETF EUR (ACC) »). */
 export const shortName = (name: string) => name.replace(/\s+UCITS ETF.*$/i, "");
 

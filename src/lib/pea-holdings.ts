@@ -145,23 +145,49 @@ export function historyMatches(
   return Math.abs(nearest.close / position.lastPrice - 1) <= 0.05;
 }
 
-/** Valeur du PEA aux derniers cours connus. Garde le cours de l'export pour les titres sans cours plus récent. */
-export function estimateLatestValue(
+/** Positions aux derniers cours connus. Un titre sans cours plus récent garde celui de l'export. */
+export function revalue(
   snapshot: PeaSnapshot,
-  histories: Record<string, PricePoint[]>,
-): { amount: number; date: string } {
+  histories: Record<string, PricePoint[] | null>,
+): { positions: PeaPosition[]; date: string } {
   const exportDay = snapshot.date.slice(0, 10);
   let date = exportDay;
-  let amount = 0;
 
-  for (const p of snapshot.positions) {
+  const positions = snapshot.positions.map((p) => {
     const last = histories[p.isin]?.at(-1);
-    if (last && last.date > exportDay) {
-      amount += p.amount * (last.close / p.lastPrice);
-      if (last.date > date) date = last.date;
-    } else {
-      amount += p.amount;
-    }
+    if (!last || last.date <= exportDay) return p;
+    if (last.date > date) date = last.date;
+    const amount = p.amount * (last.close / p.lastPrice);
+    return { ...p, lastPrice: last.close, amount, gain: amount - positionCost(p) };
+  });
+  return { positions, date };
+}
+
+export interface Purchase {
+  isin: string;
+  name: string;
+  quantity: number;
+  price: number;
+  fee: number;
+}
+
+/** Positions après des achats, sans attendre le prochain export. Le courtage entre dans le prix de revient. */
+export function recordPurchases(positions: PeaPosition[], purchases: Purchase[]): PeaPosition[] {
+  const next = new Map(positions.map((p) => [p.isin, p]));
+  for (const { isin, name, quantity: bought, price, fee } of purchases) {
+    const held = next.get(isin);
+    const quantity = (held?.quantity ?? 0) + bought;
+    const cost = (held ? positionCost(held) : 0) + bought * price + fee;
+    const amount = quantity * price;
+    next.set(isin, {
+      isin,
+      name: held?.name ?? name,
+      quantity,
+      buyingPrice: cost / quantity,
+      lastPrice: price,
+      amount,
+      gain: amount - cost,
+    });
   }
-  return { amount, date };
+  return [...next.values()];
 }
