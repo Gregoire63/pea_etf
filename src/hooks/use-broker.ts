@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { PEA_BROKERS } from "@/data/pea-brokers";
 import type { BrokerId } from "@/types/broker";
 
 const STORAGE_KEY = "pea_broker";
@@ -12,7 +13,8 @@ export function useBroker() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
+      // Un courtier retiré du comparateur (ex. Goodvest, Nalo) est ignoré
+      if (PEA_BROKERS.some((b) => b.id === saved)) {
         setBrokerId(saved as BrokerId);
       }
     } catch {

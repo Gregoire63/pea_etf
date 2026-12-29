@@ -368,7 +368,7 @@ function extractEasyBourse(text: string, comp: string): ExtractedFees {
 }
 
 function extractManagedBroker(_text: string, _comp: string): ExtractedFees {
-  // Yomoni, Ramify, Goodvest, Nalo : gestion pilotée, pas de feeModel à extraire
+  // Yomoni, Ramify : gestion pilotée, pas de feeModel à extraire
   // Les frais de gestion sont annuels, pas par ordre
   return {};
 }
@@ -535,8 +535,6 @@ const EXTRACTORS: Record<string, Extractor> = {
   "credit-mutuel": extractCreditMutuel,
   "caisse-epargne": extractCaisseEpargne,
   "banque-populaire": extractBanquePopulaire,
-  goodvest: extractManagedBroker,
-  nalo: extractManagedBroker,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
