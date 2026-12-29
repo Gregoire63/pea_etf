@@ -35,15 +35,6 @@ const ISSUER_PARTNERSHIPS: IssuerDeals[] = [
     issuer: "iShares",
     deals: [
       {
-        brokerId: "boursobank",
-        brokerName: "BoursoBank",
-        badgeLabel: "0 \u20ac frais",
-        description: "BoursoMarkets : ETF iShares (BlackRock) \u00e0 0 \u20ac de frais \u00e0 l\u2019achat",
-        dealType: "free",
-        conditions: "Ordre minimum 500 \u20ac (depuis mai 2025)",
-        validUntil: null,
-      },
-      {
         brokerId: "bourse-direct",
         brokerName: "Bourse Direct",
         badgeLabel: "Max 0,99 \u20ac",
@@ -57,6 +48,15 @@ const ISSUER_PARTNERSHIPS: IssuerDeals[] = [
   {
     issuer: "Amundi",
     deals: [
+      {
+        brokerId: "boursobank",
+        brokerName: "BoursoBank",
+        badgeLabel: "0 \u20ac frais",
+        description: "BoursoMarkets : s\u00e9lection d\u2019ETF Amundi \u00e0 0 \u20ac de frais \u00e0 l\u2019achat",
+        dealType: "free",
+        conditions: "Ordre minimum 100 \u20ac (Amundi remplace iShares depuis le 5 octobre 2026)",
+        validUntil: null,
+      },
       {
         brokerId: "fortuneo",
         brokerName: "Fortuneo",

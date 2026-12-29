@@ -162,7 +162,8 @@ function extractBoursoBank(text: string, comp: string): ExtractedFees {
       value: {
         type: "tiered",
         tiers: [{ upTo: 500, fee: tierFee ?? 1.99 }],
-        aboveRate: aboveRate ?? 0.005,
+        aboveRate: aboveRate ?? 0.006,
+        capRate: 0.005,
       },
       confidence: compConfirms ? "high" : (hasTiered || hasPercentage) ? "medium" : "low",
       source: "boursobank tiered pattern",

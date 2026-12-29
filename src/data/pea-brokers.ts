@@ -29,7 +29,13 @@ export type FeeModel =
   /** Pourcentage avec min/max optionnels (ex: Saxo 0.08 %, min 2 €) */
   | { type: "percentage"; rate: number; min?: number; max?: number }
   /** Paliers : si montant ≤ upTo → fee fixe ; au-delà du dernier palier → aboveRate % */
-  | { type: "tiered"; tiers: Array<{ upTo: number; fee: number }>; aboveRate?: number }
+  | {
+      type: "tiered";
+      tiers: Array<{ upTo: number; fee: number }>;
+      aboveRate?: number;
+      /** Plafond en part de l'ordre (0.005 = 0,50 %, plafond appliqué dans un PEA) */
+      capRate?: number;
+    }
   /** Premier ordre du mois gratuit, puis afterFirst s'applique (ex: Fortuneo) */
   | { type: "first_free_monthly"; afterFirst: FeeModel };
 
@@ -462,9 +468,9 @@ export const PEA_BROKERS: PeaBroker[] = [
   {
     id: "boursobank",
     name: "BoursoBank",
-    feeModel: { type: "tiered", tiers: [{ upTo: 500, fee: 1.99 }], aboveRate: 0.005 },
-    feeShortLabel: "1,99 € (< 500 €) ou 0,50 %",
-    effectiveMinOrder: 200,
+    feeModel: { type: "tiered", tiers: [{ upTo: 500, fee: 1.99 }], aboveRate: 0.006, capRate: 0.005 },
+    feeShortLabel: "0,50 % max, 0 € sur la sélection Amundi",
+    effectiveMinOrder: 100,
     type: "banque_en_ligne",
     website: "https://www.boursobank.com",
     peaUrl: "https://www.boursobank.com/bourse/pea-plan-epargne-actions",
@@ -474,8 +480,8 @@ export const PEA_BROKERS: PeaBroker[] = [
     fees: {
       opening: FREE,
       custody: FREE,
-      orderEuronext: { min: 1.99, max: 0.50, unit: "%", detail: "1,99 € (< 500 €) ou 0,50 % (≥ 500 €) — Offre Découverte" },
-      orderOtherEU: { min: 1.99, max: 0.50, unit: "%", detail: "1,99 € (< 500 €) ou 0,50 % (≥ 500 €)" },
+      orderEuronext: { min: 0.50, max: 0.50, unit: "%", detail: "PEA : 1,99 € jusqu'à 500 €, plafonné à 0,50 % de l'ordre (offre Découverte)" },
+      orderOtherEU: { min: 0.50, max: 0.50, unit: "%", detail: "PEA : plafonné à 0,50 % de l'ordre, ordre minimum 2 500 €" },
       inactivity: FREE,
       transferOut: { min: 15, max: 15, unit: "EUR", detail: "15 € par ligne, max 150 €" },
       managementFee: null,
@@ -490,15 +496,15 @@ export const PEA_BROKERS: PeaBroker[] = [
       peaJeune: true,
       peaPme: true,
       transferIn: true,
-      minOrderAmount: 200,
+      minOrderAmount: 100,
       mobileApp: true,
       webPlatform: true,
       advancedTools: false,
-      etfPartnerships: "BoursoMarkets : 160+ ETF iShares (BlackRock) à 0 € de frais à l'achat",
+      etfPartnerships: "BoursoMarkets : sélection d'ETF Amundi à 0 € de frais à l'achat",
     },
     pros: [
       "Banque en ligne complète (compte courant, épargne, crédit + PEA)",
-      "BoursoMarkets : 160+ ETF iShares à 0 € de frais à l'achat",
+      "BoursoMarkets : sélection d'ETF Amundi à 0 € de frais à l'achat",
       "PEA Jeune et PEA-PME disponibles",
       "Gestion profilée optionnelle disponible",
       "Très large base de clients, fiabilité",
@@ -506,17 +512,18 @@ export const PEA_BROKERS: PeaBroker[] = [
       "Pas de frais de garde ni d'inactivité",
     ],
     cons: [
-      "Frais de courtage élevés hors BoursoMarkets : 1,99 € (< 500 €) ou 0,50 % (≥ 500 €)",
-      "Ordre minimum de 200 € à l'achat (BoursoMarkets et hors BoursoMarkets)",
+      "Frais de courtage élevés hors BoursoMarkets : jusqu'à 0,50 % de l'ordre dans un PEA",
+      "Ordre minimum de 100 € à l'achat d'un ETF",
+      "ETF iShares payants depuis le 5 octobre 2026",
       "Pas adapté aux petits ordres",
       "Pas d'outils d'analyse avancés",
       "Pas de plans programmés sans frais",
     ],
     promotions: [
       {
-        description: "BoursoMarkets : 160+ ETF iShares à 0 € de frais à l'achat et à la vente",
+        description: "BoursoMarkets : sélection d'ETF Amundi à 0 € de frais à l'achat (vente au tarif normal)",
         validUntil: null,
-        conditions: "Ordre d'achat minimum 200 €, sur les ETF iShares (BlackRock) de la sélection BoursoMarkets",
+        conditions: "Ordre d'achat minimum 100 €, sur les ETF de la sélection BoursoMarkets",
       },
     ],
     lastChecked: "2026-03-03",
