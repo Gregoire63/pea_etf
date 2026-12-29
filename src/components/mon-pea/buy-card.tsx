@@ -7,9 +7,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useBoursoQuotes, type BoursoQuote, type BoursoQuotes } from "@/hooks/use-bourso-quotes";
 import { useLocalStore } from "@/hooks/use-local-store";
+import { OrderSteps } from "@/components/mon-pea/order-steps";
+import { WhenToBuy } from "@/components/mon-pea/when-to-buy";
 import type { PeaPosition } from "@/lib/boursobank-export";
 import { estimateTradeFee, getBrokerById, getEffectiveMinOrder } from "@/lib/brokers";
 import { computeBuyList, type BuyOrder } from "@/lib/buy-list";
+import type { MarketState } from "@/lib/market-state";
 import { PEA_INDICES, cheapestEtf, type PeaEtf, type PeaIndex } from "@/lib/pea-etfs";
 import { fmtAmount, fmtDay, fmtPrice, fmtShares, fmtWeight, shortName } from "@/lib/pea-format";
 import { computeAllocation, type AllocationRow, type PeaTarget } from "@/lib/pea-holdings";
@@ -78,9 +81,11 @@ function buildLines(rows: AllocationRow[], indices: PeaIndex[], quotes: BoursoQu
 
 export function BuyCard({
   positions,
+  market,
   exportDate,
 }: {
   positions: PeaPosition[];
+  market: MarketState | null;
   /** Absente si aucun export n'est importé : le PEA est alors supposé vide */
   exportDate?: string;
 }) {
@@ -121,11 +126,13 @@ export function BuyCard({
             min={0}
             value={budget || ""}
             placeholder="0"
-            className="h-9 w-28 text-right"
+            className="h-11 w-28 text-right sm:h-9"
             onChange={(e) => saveBudget(Math.max(0, Number(e.target.value) || 0))}
           />
           €
         </label>
+
+        <WhenToBuy market={market} budget={budget ?? 0} minOrder={MIN_ORDER} />
 
         {!saved ? (
           <div className="space-y-3 rounded-lg border bg-muted/30 p-4 text-sm">
@@ -218,14 +225,17 @@ function Orders({
               />
             ))}
           </ul>
-          <p className="text-sm">
-            <span className="font-medium">Quand : dès que l&apos;argent est sur le PEA.</span>{" "}
-            Attendre une baisse n&apos;a pas mieux marché, voir ci-dessous.
-          </p>
           <p className="text-sm text-muted-foreground">
             {fees > 0 ? `Courtage total : environ ${fmtPrice(fees)}.` : "Aucun frais de courtage."}{" "}
             {left >= 1 && `Il reste ${fmtPrice(left)}, à ajouter au prochain versement.`}
           </p>
+          <OrderSteps
+            purchases={orders.map(({ line, quantity }) => ({
+              ticker: line.etf.ticker,
+              isin: line.etf.isin,
+              quantity,
+            }))}
+          />
         </>
       ) : (
         <p className="text-sm">
