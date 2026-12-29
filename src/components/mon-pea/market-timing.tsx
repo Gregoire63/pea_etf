@@ -92,6 +92,10 @@ export function MarketTiming() {
           Aucune règle ne fait mieux partout. Les gains tiennent en moins de 1 %, les pertes vont
           bien au-delà.
         </p>
+        <p className="text-sm">
+          Le jour du mois compte peu lui aussi. Sur un ETF MSCI World acheté chaque mois de 2009 à
+          2026, le meilleur jour a rapporté 0,75 % de plus que le pire, sur toute la période.
+        </p>
         <p className="text-xs text-muted-foreground">
           Résultat médian sur toutes les périodes de 15 ans disponibles (10 ans pour Monde, depuis
           2010), frais de 0,5 % compris. CAC 40 et Nikkei hors dividendes, ce qui avantage

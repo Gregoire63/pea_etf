@@ -37,8 +37,7 @@ import { rescoreEtfs } from "@/lib/rescore-etfs";
 import { EtfScoreBadge } from "@/components/dashboard/etf-score-badge";
 import { BrokerSelector } from "@/components/portfolio/broker-selector";
 import { EnvelopeToggle } from "@/components/portfolio/envelope-toggle";
-import { PurchasePlanCard } from "@/components/portfolio/purchase-plan-card";
-import { computePurchasePlan, type EtfPriceInfo } from "@/lib/purchase-planner";
+import { SaveTarget } from "@/components/portfolio/save-target";
 import { getBrokerById, isSelfDirected, estimateAnnualFeeRate, estimateTradeFee, hasManagedOption, estimateManagedFeeRate } from "@/lib/brokers";
 import { PEA_PLAFOND, PEA_TAX_RATE, CTO_TAX_RATE, getTaxRate, type Envelope } from "@/lib/constants";
 import type { BrokerId } from "@/types/broker";
@@ -305,16 +304,20 @@ function EtfStrategySection({
   rankedEtfs,
   selectedProfile,
   onProfileChange,
+  brokerId,
+  envelope,
 }: {
   strategy: PortfolioStrategy;
   rankedEtfs: EtfRankedEntry[];
   selectedProfile: RiskProfile;
   onProfileChange: (p: RiskProfile) => void;
+  brokerId?: BrokerId | null;
+  envelope: Envelope;
 }) {
   return (
     <Card>
       <CardHeader className="pb-4">
-        <CardTitle>Stratégie ETF recommandée</CardTitle>
+        <CardTitle>Choisir ma répartition</CardTitle>
 
         {/* ── Sélecteur de profil ────────────────────────────────────────── */}
         <div className="grid grid-cols-3 gap-2 pt-1 sm:gap-3">
@@ -334,7 +337,7 @@ function EtfStrategySection({
               >
                 {isComputed && (
                   <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-primary px-1.5 py-0.5 text-[9px] font-semibold text-primary-foreground whitespace-nowrap sm:px-2 sm:text-[10px]">
-                    Recommandé
+                    Votre horizon
                   </span>
                 )}
                 <c.Icon className="h-4 w-4 sm:h-5 sm:w-5" />
@@ -387,16 +390,7 @@ function EtfStrategySection({
           </div>
         </div>
 
-        {/* ── Jour d'achat ──────────────────────────────────────────────── */}
-        <div className="rounded-lg border bg-muted/30 p-3 text-sm">
-          <p className="font-medium">Le jour d&apos;achat compte peu</p>
-          <p className="mt-1 text-muted-foreground">
-            Sur un ETF MSCI World acheté chaque mois de 2009 à 2026, le meilleur jour du mois a
-            rapporté 0,75 % de plus que le pire, sur toute la période. Attendre une baisse de 5 %
-            avant d&apos;acheter a rapporté 0,25 % de moins. Les performances passées ne
-            préjugent pas des performances futures.
-          </p>
-        </div>
+        <SaveTarget etfs={strategy.etfs} envelope={envelope} brokerId={brokerId} />
 
         {/* ── ETF cards ─────────────────────────────────────────────────── */}
         <div className="divide-y rounded-lg border">
@@ -459,7 +453,7 @@ function EtfStrategySection({
 
         <p className="text-xs text-muted-foreground flex items-start gap-1.5">
           <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-          Recommandation indicative basée sur votre profil déclaré — pas un conseil en investissement.
+          Exemples de répartition calculés d&apos;après votre horizon, pas un conseil adapté à votre situation.
           Les performances et données financières proviennent de Yahoo Finance et sont mises à jour en temps réel.
         </p>
       </CardContent>
@@ -477,12 +471,14 @@ function EtfStrategyLoader({
   selectedProfile,
   onProfileChange,
   brokerId,
+  envelope,
 }: {
   etfsPromise: Promise<EtfRankedEntry[]>;
   profile: UserProfile;
   selectedProfile: RiskProfile;
   onProfileChange: (p: RiskProfile) => void;
   brokerId?: BrokerId | null;
+  envelope: Envelope;
 }) {
   const rawEtfs = use(etfsPromise);
   const { weights, isCustom } = useScoreWeights();
@@ -500,85 +496,10 @@ function EtfStrategyLoader({
       rankedEtfs={etfs}
       selectedProfile={selectedProfile}
       onProfileChange={onProfileChange}
+      brokerId={brokerId}
+      envelope={envelope}
     />
   );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Purchase plan loader — suspend avec les mêmes données ETF
-// ─────────────────────────────────────────────────────────────────────────────
-
-function PurchasePlanLoader({
-  etfsPromise,
-  profile,
-  selectedProfile,
-  brokerId,
-  envelope,
-}: {
-  etfsPromise: Promise<EtfRankedEntry[]>;
-  profile: UserProfile;
-  selectedProfile: RiskProfile;
-  brokerId: BrokerId;
-  envelope: Envelope;
-}) {
-  const broker = getBrokerById(brokerId);
-  const rawEtfs = use(etfsPromise);
-  const { weights, isCustom } = useScoreWeights();
-  const etfs = useMemo(
-    () => isCustom ? rescoreEtfs(rawEtfs, weights) : rawEtfs,
-    [rawEtfs, weights, isCustom],
-  );
-  const strategy = useMemo(
-    () => computePortfolioStrategy(profile, selectedProfile, etfs, brokerId),
-    [profile, selectedProfile, etfs, brokerId]
-  );
-
-  const plan = useMemo(() => {
-    const prices: EtfPriceInfo[] = strategy.etfs
-      .map((se) => {
-        const live = etfs.find((e) => e.isin === se.isin);
-        if (!live || !live.currentPrice) return null;
-        return {
-          isin: se.isin,
-          ticker: se.ticker,
-          shortName: se.shortName,
-          currentPrice: live.currentPrice,
-        };
-      })
-      .filter((p): p is EtfPriceInfo => p !== null);
-
-    return computePurchasePlan({
-      monthlyBudget: profile.monthlyInvestment,
-      strategyEtfs: strategy.etfs,
-      prices,
-      broker,
-    });
-  }, [strategy, etfs, broker, profile.monthlyInvestment]);
-
-  // Gestion pilotée : pas de plan d'achat individuel
-  if (!isSelfDirected(broker)) {
-    return (
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-start gap-2">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-500" />
-            <div className="space-y-1 text-sm">
-              <p className="font-medium">{broker.name} — Gestion pilotée</p>
-              <p className="text-muted-foreground">
-                Avec {broker.name}, votre portefeuille est géré automatiquement par des experts.
-                Vous n&apos;avez pas besoin de passer d&apos;ordres vous-même.
-                {broker.fees.managementFee && (
-                  <> Frais de gestion : {broker.fees.managementFee.detail}.</>
-                )}
-              </p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  return <PurchasePlanCard plan={plan} monthlyBudget={profile.monthlyInvestment} envelope={envelope} />;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -703,9 +624,9 @@ function ProjectionDashboard({
 
   return (
     <div className="space-y-6">
-      {/* ── 1. Stratégie ETF + Plan d'achat ──────────────────────────────── */}
+      {/* ── 1. Répartition ───────────────────────────────────────────────── */}
       {broker && !isSelfDirected(broker) ? (
-        /* Gestion pilotée : pas de stratégie ni de plan d'achat */
+        /* Gestion pilotée : pas de répartition à choisir */
         <Card className="border-blue-200 bg-blue-50/50 dark:border-blue-800 dark:bg-blue-950/30">
           <CardContent className="p-4">
             <div className="flex items-start gap-2.5">
@@ -762,33 +683,9 @@ function ProjectionDashboard({
               selectedProfile={selectedRiskProfile}
               onProfileChange={setSelectedRiskProfile}
               brokerId={brokerId}
+              envelope={envelope}
             />
           </Suspense>
-
-          {/* Plan d'achat mensuel — si courtier sélectionné */}
-          {brokerId && (
-            <Suspense
-              fallback={
-                <Card>
-                  <CardHeader className="pb-3">
-                    <div className="h-5 w-48 animate-pulse rounded bg-muted" />
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    <div className="h-32 animate-pulse rounded-xl bg-muted" />
-                    <div className="h-16 animate-pulse rounded-lg bg-muted" />
-                  </CardContent>
-                </Card>
-              }
-            >
-              <PurchasePlanLoader
-                etfsPromise={etfsPromise}
-                profile={profile}
-                selectedProfile={selectedRiskProfile}
-                brokerId={brokerId}
-                envelope={envelope}
-              />
-            </Suspense>
-          )}
         </>
       )}
 

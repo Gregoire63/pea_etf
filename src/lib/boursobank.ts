@@ -32,6 +32,10 @@ export interface BoursobankData {
   ter?: number;
   /** ETF de la sélection BoursoMarkets : achat sans frais de courtage. Absent si la fiche est illisible. */
   boursomarkets?: boolean;
+  /** ISIN de la fiche : un même symbole peut désigner un autre fonds que celui attendu */
+  isin?: string;
+  /** Éligible au PEA d'après la fiche. Absent si elle est illisible. */
+  peaEligible?: boolean;
   error?: string;
 }
 
@@ -105,6 +109,8 @@ export async function scrapeBoursobank(ticker: string): Promise<BoursobankData> 
 
     const html = await res.text();
     result.boursomarkets = html.includes('title="Produit Boursomarkets"');
+    result.isin = html.match(/"fv_code_isin":"([A-Z0-9]{12})_/)?.[1];
+    result.peaEligible = html.match(/"fv_eligibilite":\[([^\]]*)\]/)?.[1].includes('"PEA"');
     result.quote = extractLiveQuote(html, getBoursoTicker(ticker));
 
     // ─── 1. __NEXT_DATA__ (si le site utilise Next.js) ───────────────────────

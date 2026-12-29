@@ -8,7 +8,7 @@ export const revalidate = 3600;
 export const metadata: Metadata = {
   title: "Mon Portfolio PEA",
   description:
-    "Stratégie ETF personnalisée et projection de votre patrimoine PEA jusqu'à la retraite, basée sur votre profil investisseur.",
+    "Choisissez la répartition de votre PEA selon votre horizon et projetez votre patrimoine jusqu'à la retraite.",
 };
 
 export default function PortfolioPage() {
@@ -22,7 +22,7 @@ export default function PortfolioPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Mon Portfolio</h1>
         <p className="text-muted-foreground">
-          Stratégie personnalisée et projection jusqu&apos;à la retraite.
+          Choisissez votre répartition et projetez-la jusqu&apos;à la retraite.
         </p>
       </div>
       <PortfolioClient etfsPromise={etfsPromise} />

@@ -1,20 +1,26 @@
 "use client";
 
 import { useMemo } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { useBoursoQuotes, type BoursoQuotes } from "@/hooks/use-bourso-quotes";
+import { useBoursoQuotes, type BoursoQuote, type BoursoQuotes } from "@/hooks/use-bourso-quotes";
 import { useLocalStore } from "@/hooks/use-local-store";
 import type { PeaPosition } from "@/lib/boursobank-export";
 import { estimateTradeFee, getBrokerById, getEffectiveMinOrder } from "@/lib/brokers";
 import { computeBuyList, type BuyOrder } from "@/lib/buy-list";
-import { PEA_INDICES, cheapestEtf, type PeaEtf } from "@/lib/pea-etfs";
+import { PEA_INDICES, cheapestEtf, type PeaEtf, type PeaIndex } from "@/lib/pea-etfs";
 import { fmtAmount, fmtDay, fmtPrice, fmtShares, fmtWeight, shortName } from "@/lib/pea-format";
 import { computeAllocation, type AllocationRow, type PeaTarget } from "@/lib/pea-holdings";
-import { DEFAULT_TARGET, TARGET_KEY } from "@/lib/pea-target";
+import {
+  DEFAULT_TARGET,
+  NO_TARGET_ETFS,
+  TARGET_ETFS_KEY,
+  TARGET_KEY,
+  indicesWith,
+} from "@/lib/pea-target";
 
-const TICKERS = PEA_INDICES.flatMap((g) => g.etfs.map((e) => e.ticker));
 const BROKER = getBrokerById("boursobank")!;
 const MIN_ORDER = getEffectiveMinOrder(BROKER);
 /** Plafond du courtage dans un PEA, pour comparer deux ETF */
@@ -35,14 +41,25 @@ interface Line {
   fee: (amount: number) => number;
 }
 
+const VERIFIED = new Set(PEA_INDICES.flatMap((g) => g.etfs.map((e) => e.isin)));
+
+/**
+ * Hors de PEA_INDICES, vérifié à la main, la fiche BoursoBank doit confirmer que le symbole
+ * désigne bien ce fonds et qu'il est éligible au PEA. Sinon on risquerait d'acheter un autre titre.
+ */
+function isBuyable(etf: PeaEtf, quote: BoursoQuote): boolean {
+  return VERIFIED.has(etf.isin) || (quote.isin === etf.isin && quote.peaEligible === true);
+}
+
 /** Une ligne achetable par indice visé, avec son ETF le moins cher. */
-function buildLines(rows: AllocationRow[], quotes: BoursoQuotes): Line[] {
+function buildLines(rows: AllocationRow[], indices: PeaIndex[], quotes: BoursoQuotes): Line[] {
   return rows.flatMap((row) => {
-    const index = PEA_INDICES.find((g) => g.etfs[0].isin === row.isin);
+    const index = indices.find((g) => g.etfs[0].isin === row.isin);
     const etf = cheapestEtf(
       (index?.etfs ?? []).flatMap((e): QuotedEtf[] => {
         const quote = quotes[e.ticker];
-        return quote ? [{ ...e, ...quote, buyFee: quote.free ? 0 : PAID_FEE_RATE }] : [];
+        if (!quote || !isBuyable(e, quote)) return [];
+        return [{ ...e, price: quote.price, free: quote.free, buyFee: quote.free ? 0 : PAID_FEE_RATE }];
       }),
     );
     if (!etf || row.target === 0) return [];
@@ -64,15 +81,19 @@ export function BuyCard({
   exportDate,
 }: {
   positions: PeaPosition[];
-  exportDate: string;
+  /** Absente si aucun export n'est importé : le PEA est alors supposé vide */
+  exportDate?: string;
 }) {
   const { value: budget, save: saveBudget } = useLocalStore("pea_budget", 0);
   const { value: saved, save: saveTarget } = useLocalStore<PeaTarget | null>(TARGET_KEY, null);
-  const quotes = useBoursoQuotes(TICKERS);
+  const { value: extras = NO_TARGET_ETFS } = useLocalStore(TARGET_ETFS_KEY, NO_TARGET_ETFS);
+  const indices = useMemo(() => indicesWith(extras), [extras]);
+  const tickers = useMemo(() => indices.flatMap((g) => g.etfs.map((e) => e.ticker)), [indices]);
+  const quotes = useBoursoQuotes(tickers);
 
   const rows = useMemo(
-    () => computeAllocation(positions, saved ?? DEFAULT_TARGET, PEA_INDICES),
-    [positions, saved],
+    () => computeAllocation(positions, saved ?? DEFAULT_TARGET, indices),
+    [positions, saved, indices],
   );
   const targets = rows.filter((r) => r.target > 0);
   const targetTotal = targets.reduce((s, r) => s + r.target, 0);
@@ -86,6 +107,12 @@ export function BuyCard({
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
+        {!exportDate && (
+          <p className="text-sm">
+            Calcul pour un PEA encore vide. Si vous détenez déjà des titres, importez d&apos;abord
+            votre export : l&apos;app ne peut pas en tenir compte sans lui.
+          </p>
+        )}
         <label className="flex flex-wrap items-center gap-2 text-sm">
           Somme à investir
           <Input
@@ -112,7 +139,10 @@ export function BuyCard({
                 Utiliser cette cible
               </Button>
               <Button size="sm" variant="outline" asChild>
-                <a href="#cible">En choisir une autre</a>
+                <Link href="/portfolio">Choisir selon mon horizon</Link>
+              </Button>
+              <Button size="sm" variant="outline" asChild>
+                <a href="#cible">Saisir la mienne</a>
               </Button>
             </div>
           </div>
@@ -125,12 +155,20 @@ export function BuyCard({
             .
           </p>
         ) : budget ? (
-          <Orders budget={budget} rows={targets} positions={positions} quotes={quotes} />
+          <Orders
+            budget={budget}
+            rows={targets}
+            positions={positions}
+            indices={indices}
+            quotes={quotes}
+          />
         ) : null}
 
         <p className="text-xs text-muted-foreground">
-          Calcul à partir de votre export du {fmtDay(exportDate)}. Après vos achats, importez un
-          nouvel export pour que le prochain calcul soit juste.
+          L&apos;app applique votre cible, ce n&apos;est pas un conseil.{" "}
+          {exportDate && `Calcul à partir de votre export du ${fmtDay(exportDate)}. `}
+          Frais et minimum par ordre de BoursoBank. Après vos achats, importez un nouvel export pour
+          que le prochain calcul soit juste.
         </p>
       </CardContent>
     </Card>
@@ -141,19 +179,26 @@ function Orders({
   budget,
   rows,
   positions,
+  indices,
   quotes,
 }: {
   budget: number;
   rows: AllocationRow[];
   positions: PeaPosition[];
+  indices: PeaIndex[];
   quotes: BoursoQuotes;
 }) {
-  if (TICKERS.some((t) => quotes[t] === undefined)) {
+  if (indices.some((g) => g.etfs.some((e) => quotes[e.ticker] === undefined))) {
     return <div className="h-24 animate-pulse rounded-lg bg-muted" />;
   }
 
-  const lines = buildLines(rows, quotes);
+  const lines = buildLines(rows, indices, quotes);
   const missing = rows.filter((r) => !lines.some((l) => l.row === r));
+  // Fiche trouvée, mais d'un autre fonds ou d'un fonds non éligible
+  const rejected = missing.filter((r) =>
+    indices.some((g) => g.etfs[0].isin === r.isin && g.etfs.some((e) => quotes[e.ticker])),
+  );
+  const unquoted = missing.filter((r) => !rejected.includes(r));
   const total = positions.reduce((s, p) => s + p.amount, 0);
   const { orders, left, minBudget } = computeBuyList(lines, total, budget, MIN_ORDER);
   const fees = orders.reduce((s, o) => s + o.fee, 0);
@@ -164,7 +209,13 @@ function Orders({
         <>
           <ul className="divide-y rounded-lg border">
             {orders.map((o) => (
-              <Order key={o.line.label} order={o} positions={positions} quotes={quotes} />
+              <Order
+                key={o.line.label}
+                order={o}
+                positions={positions}
+                indices={indices}
+                quotes={quotes}
+              />
             ))}
           </ul>
           <p className="text-sm">
@@ -183,10 +234,18 @@ function Orders({
             : `Il faut au moins ${fmtAmount(Math.ceil(minBudget))} pour passer un ordre : BoursoBank demande ${MIN_ORDER} € minimum par achat. Gardez la somme pour le prochain versement.`}
         </p>
       )}
-      {missing.length > 0 && (
+      {rejected.length > 0 && (
+        <p className="text-sm">
+          À remplacer dans <a href="#cible" className="underline underline-offset-4">votre cible</a>{" "}
+          : {rejected.map((r) => `${shortName(r.name)}, ${fmtWeight(r.target)}`).join(" ; ")}. La
+          fiche BoursoBank ne confirme pas que ce titre est le bon et qu&apos;il va dans un PEA,
+          l&apos;app ne le propose donc pas à l&apos;achat.
+        </p>
+      )}
+      {unquoted.length > 0 && (
         <p className="text-sm text-muted-foreground">
           Non compris dans le calcul, faute de cours :{" "}
-          {missing.map((r) => shortName(r.name)).join(", ")}.
+          {unquoted.map((r) => shortName(r.name)).join(", ")}.
         </p>
       )}
     </div>
@@ -196,15 +255,17 @@ function Orders({
 function Order({
   order: { line, quantity, amount, fee },
   positions,
+  indices,
   quotes,
 }: {
   order: BuyOrder<Line>;
   positions: PeaPosition[];
+  indices: PeaIndex[];
   quotes: BoursoQuotes;
 }) {
   const { etf, row } = line;
   // ETF du même indice déjà détenu mais plus cher à l'achat
-  const held = PEA_INDICES.find((g) => g.etfs[0].isin === row.isin)?.etfs.find(
+  const held = indices.find((g) => g.etfs[0].isin === row.isin)?.etfs.find(
     (e) => e.isin !== etf.isin && positions.some((p) => p.isin === e.isin),
   );
   const alreadyHeld = positions.some((p) => p.isin === etf.isin);

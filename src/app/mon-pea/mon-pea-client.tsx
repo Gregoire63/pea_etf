@@ -13,10 +13,12 @@ import { SummaryTiles } from "@/components/mon-pea/summary-tiles";
 import { Button } from "@/components/ui/button";
 import { useHistories } from "@/hooks/use-histories";
 import { useLocalStore } from "@/hooks/use-local-store";
+import type { PeaPosition } from "@/lib/boursobank-export";
 import { fmtDay } from "@/lib/pea-format";
 import { addSnapshot, type PeaSnapshot } from "@/lib/pea-holdings";
 
 const NO_SNAPSHOTS: PeaSnapshot[] = [];
+const NO_POSITIONS: PeaPosition[] = [];
 
 export function MonPeaClient() {
   const { value: snapshots, save } = useLocalStore("pea_snapshots", NO_SNAPSHOTS);
@@ -29,7 +31,15 @@ export function MonPeaClient() {
   const importSnapshot = (added: PeaSnapshot) => save(addSnapshot(snapshots, added));
 
   if (!latest) {
-    return <ImportZone onImport={importSnapshot} />;
+    // Sans export, les achats sont calculés pour un PEA encore vide
+    return (
+      <div className="space-y-6">
+        <ImportZone onImport={importSnapshot} />
+        <BuyCard positions={NO_POSITIONS} />
+        <MarketTiming />
+        <AllocationCard positions={NO_POSITIONS} />
+      </div>
+    );
   }
 
   return (

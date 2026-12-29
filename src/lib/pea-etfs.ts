@@ -15,6 +15,8 @@ export interface PeaEtf {
 
 export interface PeaIndex {
   label: string;
+  /** Nom de l'indice tel que le donne le catalogue */
+  index: string;
   /** Le premier ETF porte la cible enregistrée pour l'indice */
   etfs: PeaEtf[];
 }
@@ -22,6 +24,7 @@ export interface PeaIndex {
 export const PEA_INDICES: PeaIndex[] = [
   {
     label: "Monde (MSCI World)",
+    index: "MSCI World",
     etfs: [
       { isin: "IE0002XZSHO1", ticker: "WPEA", name: "iShares MSCI World Swap PEA", ter: 0.002 },
       { isin: "FR001400U5Q4", ticker: "DCAM", name: "Amundi PEA Monde", ter: 0.002 },
@@ -30,6 +33,7 @@ export const PEA_INDICES: PeaIndex[] = [
   },
   {
     label: "États-Unis (S&P 500)",
+    index: "S&P 500",
     etfs: [
       { isin: "FR0011871128", ticker: "PSP5", name: "Amundi PEA S&P 500", ter: 0.0012 },
       { isin: "IE000DQLYVB9", ticker: "SPEA", name: "iShares S&P 500 Swap PEA", ter: 0.001 },
@@ -37,14 +41,17 @@ export const PEA_INDICES: PeaIndex[] = [
   },
   {
     label: "Pays émergents (MSCI Emerging)",
+    index: "MSCI Emerging Markets",
     etfs: [{ isin: "FR0013412020", ticker: "PAEEM", name: "Amundi PEA Emergent", ter: 0.003 }],
   },
   {
     label: "Europe (STOXX Europe 600)",
+    index: "STOXX Europe 600",
     etfs: [{ isin: "FR0011550193", ticker: "ETZ", name: "BNP Paribas Easy Stoxx Europe 600", ter: 0.0019 }],
   },
   {
     label: "États-Unis, levier x2",
+    index: "MSCI USA Leveraged 2x",
     etfs: [{ isin: "FR0010755611", ticker: "CL2", name: "Amundi MSCI USA x2", ter: 0.005 }],
   },
 ];

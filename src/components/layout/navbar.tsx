@@ -8,10 +8,10 @@ import { BarChart3, GitCompareArrows, PiggyBank, Wallet } from "lucide-react";
 import { ThemeToggle } from "./theme-toggle";
 
 const links = [
+  { href: "/mon-pea",   label: "Mon PEA",    mobileLabel: "Mon PEA",   icon: PiggyBank },
   { href: "/",          label: "Classement", mobileLabel: "ETF",       icon: BarChart3 },
   { href: "/compare",   label: "Comparer",   mobileLabel: "Comparer",  icon: GitCompareArrows },
   { href: "/portfolio", label: "Portfolio",  mobileLabel: "Portfolio", icon: Wallet },
-  { href: "/mon-pea",   label: "Mon PEA",    mobileLabel: "Mon PEA",   icon: PiggyBank },
 ];
 
 export function Navbar() {

@@ -704,11 +704,11 @@ plus eleves que les neo-courtiers.
 | `src/data/pea-brokers.ts` | Source unique des donnees courtiers (type PeaBroker[]) |
 | `src/lib/brokers.ts` | Adapteur : calcul de frais, filtres, helpers |
 | `src/lib/broker-scraper.ts` | Scraper v2 : multi-URL, patterns specifiques, drift detection |
-| `src/lib/purchase-planner.ts` | Algorithme de plan d'achat mensuel |
-| `src/types/broker.ts` | Types TypeScript (BrokerId, MonthlyPlan, PurchasePlanResult) |
+| `src/lib/buy-list.ts` | Calcul des achats affiches dans Mon PEA |
+| `src/types/broker.ts` | Types TypeScript (BrokerId) |
 | `src/hooks/use-broker.ts` | Persistance du courtier selectionne (localStorage) |
 | `src/components/portfolio/broker-selector.tsx` | Dropdown de selection courtier |
-| `src/components/portfolio/purchase-plan-card.tsx` | Carte du plan d'achat mensuel |
+| `src/components/portfolio/save-target.tsx` | Enregistre la repartition choisie comme cible de Mon PEA |
 | `src/components/compare/broker-comparison-table.tsx` | Tableau comparatif interactif |
 | `src/app/api/brokers/route.ts` | API GET /api/brokers |
 | `src/app/api/brokers/check/route.ts` | API GET /api/brokers/check (scraping + drift) |
