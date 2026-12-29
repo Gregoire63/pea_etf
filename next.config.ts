@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // /compare charge tout le catalogue (Euronext, JustETF, Yahoo) : plus de 60 s.
+  staticPageGenerationTimeout: 180,
 };
 
 export default nextConfig;

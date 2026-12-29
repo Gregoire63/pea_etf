@@ -130,9 +130,9 @@ const FALLBACK_ETF: Record<string, { isin: string; ticker: string; shortName: st
   SPEA:  { isin: "IE000DQLYVB9", ticker: "SPEA.PA",  shortName: "iShares S&P 500 Swap PEA",           index: "S&P 500" },
   PSP5:  { isin: "FR0011871128", ticker: "PSP5.PA",  shortName: "Amundi PEA S&P 500",                 index: "S&P 500" },
   ETZ:   { isin: "FR0011550193", ticker: "ETZ.PA",   shortName: "Amundi STOXX Europe 600",            index: "STOXX Europe 600" },
-  MEUD:  { isin: "FR0007054358", ticker: "MEUD.PA",  shortName: "Amundi EURO STOXX 50 (Distribuant)", index: "EURO STOXX 50" },
+  CD5:   { isin: "LU1681047319", ticker: "CD5.PA",   shortName: "Amundi EURO STOXX 50 (Distribuant)", index: "EURO STOXX 50" },
   PAEEM: { isin: "FR0013412020", ticker: "PAEEM.PA", shortName: "Amundi MSCI Emerging Markets PEA",   index: "MSCI Emerging Markets" },
-  TPXE:  { isin: "FR0011411980", ticker: "TPXE.PA",  shortName: "Amundi PEA Japan TOPIX",             index: "TOPIX" },
+  PTPXE: { isin: "FR0013411980", ticker: "PTPXE.PA", shortName: "Amundi PEA Japan TOPIX",             index: "TOPIX" },
   HLT:   { isin: "LU1834986900", ticker: "HLT.PA",   shortName: "Amundi STOXX Europe 600 Health Care", index: "STOXX Europe 600 Health Care" },
 };
 
@@ -592,6 +592,10 @@ function shouldSimplify(
 
 // Secteurs défensifs : faible beta, résistent aux récessions
 const DEFENSIVE_SECTOR_INDICES = ["health", "utilities", "consumer staples", "water", "stapl"];
+// Slot « Europe Large » : indices larges seulement, pas un seul pays (Espagne…)
+const BROAD_EUROPE_INDICES = ["stoxx europe 600", "msci europe", "ftse developed europe", "msci emu", "euro stoxx"];
+// Slot dividendes : toute la zone euro, pas un seul pays (Grèce, Italie…)
+const BROAD_EUROZONE_INDICES = ["msci emu", "euro stoxx"];
 // Secteurs cycliques : proscrits des slots défensifs
 const CYCLICAL_SECTOR_INDICES = ["bank", "technolog", "energy", "real estate", "immob", "luxu", "robot", "ai"];
 
@@ -628,12 +632,14 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
           {
             label: "Europe Large", categories: ["Europe", "Eurozone"], excludeLeveraged: true, distribution: "ACC",
             weight: 15, role: "Complément", fallbackIsin: "FR0011550193",
+            allowedIndices: BROAD_EUROPE_INDICES,
+            excludeIndices: ["small cap"],
             minWeight: 10, maxWeight: 25,
             diversificationReason: "Renforce l'Europe sous-représentée dans le World (~20%). Valorisations attractives (P/E ~14 vs ~22 US), dividendes plus élevés (~3% vs ~1.5% US), secteurs forts : luxe, pharma, industrie.",
           },
           {
             label: "Asie / Japon", categories: ["Japan", "Asia"], excludeLeveraged: true, distribution: "ACC",
-            weight: 10, role: "Satellite", fallbackIsin: "FR0011411980",
+            weight: 10, role: "Satellite", fallbackIsin: "FR0013411980",
             minWeight: 5, maxWeight: 15,
             diversificationReason: "Faible corrélation avec les marchés US/Europe (~0.50). Le Japon est la 4e économie mondiale avec des réformes de gouvernance en cours (Tokyo Stock Exchange). Décorrélation structurelle bénéfique pour le portefeuille.",
           },
@@ -668,6 +674,8 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
           {
             label: "Europe Large", categories: ["Europe", "Eurozone"], excludeLeveraged: true, distribution: "ACC",
             weight: 20, role: "Complément", fallbackIsin: "FR0011550193",
+            allowedIndices: BROAD_EUROPE_INDICES,
+            excludeIndices: ["small cap"],
             minWeight: 10, maxWeight: 25,
             diversificationReason: "Réduit la dépendance aux US (~70% du World). Valorisations européennes attractives, dividendes plus élevés (~3% vs ~1.5% US). Pas de risque de change sur la part EUR.",
           },
@@ -679,7 +687,7 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
           },
           {
             label: "Zone Euro / France dividendes", categories: ["Eurozone", "France"], excludeLeveraged: true,
-            weight: 10, role: "Satellite", fallbackIsin: "FR0007054358",
+            weight: 10, role: "Satellite", fallbackIsin: "LU1681047319",
             minWeight: 5, maxWeight: 15,
             diversificationReason: "Ancrage local zone euro, exposition aux champions européens (LVMH, TotalEnergies, SAP). Pas de risque de change, complément de revenus via dividendes pour les ETFs DIST.",
           },
@@ -708,9 +716,10 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
         },
         {
           label: "Zone Euro dividendes", categories: ["Eurozone"], excludeLeveraged: true, distribution: "DIST",
-          weight: 40, role: "Complément", fallbackIsin: "FR0007054358",
+          weight: 40, role: "Complément", fallbackIsin: "LU1681047319",
+          allowedIndices: BROAD_EUROZONE_INDICES,
           minWeight: 30, maxWeight: 50,
-          diversificationReason: "ETF distribuant : dividendes versés en cash chaque trimestre. Prépare la phase de rente avec des revenus réguliers en euros, sans risque de change. Évite de vendre en marché baissier (risque de séquence).",
+          diversificationReason: "ETF distribuant : dividendes versés en cash. Prépare la phase de rente avec des revenus réguliers en euros, sans risque de change. Évite de vendre en marché baissier (risque de séquence).",
         },
       ]
     : [
@@ -723,14 +732,17 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
         {
           label: "Europe Large", categories: ["Europe", "Eurozone"], excludeLeveraged: true, distribution: "ACC",
           weight: 20, role: "Complément", fallbackIsin: "FR0011550193",
+          allowedIndices: BROAD_EUROPE_INDICES,
+          excludeIndices: ["small cap"],
           minWeight: 15, maxWeight: 25,
           diversificationReason: "Large exposition européenne à volatilité modérée. 600 entreprises, 17 pays. Pas de risque de change, complète les 50 titres de l'EURO STOXX. Volatilité historiquement plus faible qu'un indice mondial.",
         },
         {
           label: "Zone Euro dividendes", categories: ["Eurozone"], excludeLeveraged: true, distribution: "DIST",
-          weight: 20, role: "Complément", fallbackIsin: "FR0007054358",
+          weight: 20, role: "Complément", fallbackIsin: "LU1681047319",
+          allowedIndices: BROAD_EUROZONE_INDICES,
           minWeight: 15, maxWeight: 25,
-          diversificationReason: "Distribuant — dividendes en cash trimestriels. Prépare le passage en phase de rente. Permet de recevoir des revenus réguliers sans vendre de parts (protection contre le risque de séquence de rendements).",
+          diversificationReason: "Distribuant — dividendes versés en cash. Prépare le passage en phase de rente. Permet de recevoir des revenus réguliers sans vendre de parts (protection contre le risque de séquence de rendements).",
         },
         {
           label: "Sectoriel défensif", categories: ["Sector"], excludeLeveraged: true, distribution: "ACC",
@@ -969,7 +981,7 @@ function buildStaticStrategy(
           { ...E.WPEA,  weight: 50, role: "Cœur",      reason: "Socle diversifié ACC : 1 500+ entreprises dans 23 pays développés, 11 secteurs. Intérêts composés optimaux." },
           { ...E.PAEEM, weight: 20, role: "Complément", reason: "Diversification géographique clé : Chine, Inde, Brésil — croissance supérieure, corrélation modérée (~0.65). Valorisations attractives (P/E ~12x)." },
           { ...E.ETZ,   weight: 15, role: "Complément", reason: "Renforce l'Europe : 600 entreprises, valorisations attractives (P/E ~14 vs ~22 US), pas de risque de change." },
-          { ...E.TPXE,  weight: 10, role: "Satellite",  reason: "Japon : 4e économie mondiale, faible corrélation avec US/Europe (~0.50). Réformes de gouvernance en cours." },
+          { ...E.PTPXE, weight: 10, role: "Satellite",  reason: "Japon : 4e économie mondiale, faible corrélation avec US/Europe (~0.50). Réformes de gouvernance en cours." },
           { ...E.HLT,   weight: 5,  role: "Satellite",  reason: "Secteur santé européen : défensif, résiste aux récessions, décorrélé de la tech." },
         ];
     return { etfs, expectedReturnMin: 0.06, expectedReturnMax: 0.09 };
@@ -982,7 +994,7 @@ function buildStaticStrategy(
           { ...E.WPEA,  weight: 50, role: "Cœur",      reason: "Socle mondial ACC diversifié sur 23 pays et 11 secteurs. Capitalisation optimale." },
           { ...E.ETZ,   weight: 20, role: "Complément", reason: "Réduit la dépendance aux US (~70% du World). Valorisations européennes attractives, pas de risque de change." },
           { ...E.PAEEM, weight: 15, role: "Complément", reason: "Marchés en forte croissance absents du World. Corrélation modérée (~0.65) → réduit la volatilité." },
-          { ...E.MEUD,  weight: 10, role: "Satellite",  reason: "Ancrage zone euro, champions européens, dividendes en cash (DIST) pour complément de revenus." },
+          { ...E.CD5,   weight: 10, role: "Satellite",  reason: "Ancrage zone euro, champions européens, dividendes en cash (DIST) pour complément de revenus." },
           { ...E.HLT,   weight: 5,  role: "Satellite",  reason: "Protection sectorielle : santé résiste aux récessions, amortisseur de crise." },
         ];
     return { etfs, expectedReturnMin: 0.05, expectedReturnMax: 0.08 };
@@ -992,12 +1004,12 @@ function buildStaticStrategy(
   const etfs: StrategyEtf[] = simplify
     ? [
         { ...E.WPEA, weight: 60, role: "Cœur",      reason: "Base mondiale ACC diversifiée même proche de la retraite — protection contre l'inflation et le risque pays." },
-        { ...E.MEUD, weight: 40, role: "Complément", reason: "ETF distribuant (DIST) : dividendes en cash trimestriels pour préparer la phase de rente. Évite de vendre en marché baissier." },
+        { ...E.CD5, weight: 40, role: "Complément", reason: "ETF distribuant (DIST) : dividendes versés en cash une fois par an pour préparer la phase de rente. Évite de vendre en marché baissier." },
       ]
     : [
         { ...E.WPEA,  weight: 40, role: "Cœur",      reason: "Socle mondial ACC — diversification géographique et sectorielle indispensable." },
         { ...E.ETZ,   weight: 20, role: "Complément", reason: "Large exposition européenne à volatilité modérée. 600 entreprises, 17 pays, pas de risque de change." },
-        { ...E.MEUD,  weight: 20, role: "Complément", reason: "Distribuant (DIST) — dividendes cash trimestriels. TER ultra-bas (0.07%). Prépare la phase de rente sans vendre de parts." },
+        { ...E.CD5,   weight: 20, role: "Complément", reason: "Distribuant (DIST) — dividendes versés en cash une fois par an. TER ultra-bas (0.09%). Prépare la phase de rente sans vendre de parts." },
         { ...E.HLT,   weight: 10, role: "Satellite",  reason: "Secteur santé : amortisseur de crises, performance stable même en récession. Réduit le max drawdown." },
         { ...E.PAEEM, weight: 10, role: "Satellite",  reason: "10% d'émergents protège contre l'inflation et capte la croissance mondiale." },
       ];

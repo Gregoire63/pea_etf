@@ -3,7 +3,7 @@
  *
  * Pipeline :
  *  1. Euronext DataTables API → liste tous les ETFs cotés sur XPAR
- *  2. Filtrage PEA : heuristiques sur le nom + provider + type d'actif
+ *  2. Filtrage PEA : éligibilité Boursorama et Amundi (nom du fonds en secours)
  *  3. Catégorisation automatique basée sur l'indice répliqué
  *  4. Comparaison avec le catalogue dynamique → détection des manquants
  *  5. Enrichissement JustETF (TER, AUM, réplication, distribution)
@@ -14,10 +14,10 @@ import { scrapeJustEtf, type JustEtfData } from "./justetf";
 import {
   fetchEuronextEtfs,
   detectCategory,
-  computePeaConfidence,
   mapReplication,
   mapDistribution,
 } from "./euronext";
+import { assessPeaEligibility } from "./pea-eligibility";
 import type { EtfCategory } from "@/types/etf";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -82,7 +82,7 @@ async function enrichWithJustEtf(etfs: DiscoveredEtf[]): Promise<void> {
       // Construire l'entrée catalogue suggérée
       if (!data.error) {
         const replication = mapReplication(data.replication);
-        const distribution = mapDistribution(data.distribution);
+        const distribution = mapDistribution(data.distribution ?? etf.name);
         const ter = data.ter ?? 0.003;
 
         etf.suggestedEntry = {
@@ -121,9 +121,9 @@ export async function discoverMissingPeaEtfs(
   const euronextEtfs = await fetchEuronextEtfs();
 
   // 2. Analyser chaque ETF
+  const pea = await assessPeaEligibility(euronextEtfs);
   const allDiscovered: DiscoveredEtf[] = euronextEtfs.map((raw) => {
     const { category, index } = detectCategory(raw.name);
-    const { confidence, reason } = computePeaConfidence(raw.name, raw.isin);
 
     return {
       isin: raw.isin,
@@ -132,8 +132,8 @@ export async function discoverMissingPeaEtfs(
       yahooTicker: raw.ticker ? `${raw.ticker}.PA` : "",
       category,
       detectedIndex: index,
-      peaConfidence: confidence,
-      peaReason: reason,
+      peaConfidence: pea.get(raw.isin)?.confidence ?? 0,
+      peaReason: pea.get(raw.isin)?.reason ?? "Éligibilité inconnue",
       inCatalog: catalogIsins.has(raw.isin),
     };
   });

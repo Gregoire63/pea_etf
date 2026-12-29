@@ -152,11 +152,11 @@ export async function scrapeJustEtf(isin: string): Promise<JustEtfData> {
     }
 
     // ─── Distribution ──────────────────────────────────────────────────
-    if (/Accumulating/i.test(html)) {
-      result.distribution = "Accumulating";
-    } else if (/Distributing/i.test(html)) {
-      result.distribution = "Distributing";
-    }
+    // Lire le champ de la fiche, pas toute la page : l'infobulle d'aide et les
+    // fonds similaires citent toujours les deux mots.
+    result.distribution = html.match(
+      /_distribution-policy-value"[^>]*>\s*(Accumulating|Distributing)|_value_distribution-policy"[^>]*>\s*(Accumulating|Distributing)/i,
+    )?.slice(1).find(Boolean);
 
     // ─── Domicile ──────────────────────────────────────────────────────
     const domPatterns = [

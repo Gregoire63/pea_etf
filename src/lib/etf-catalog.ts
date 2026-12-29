@@ -13,10 +13,10 @@ import type { EtfCategory } from "@/types/etf";
 import {
   fetchEuronextEtfs,
   detectCategory,
-  computePeaConfidence,
   mapReplication,
   mapDistribution,
 } from "./euronext";
+import { assessPeaEligibility } from "./pea-eligibility";
 import { scrapeJustEtf, type JustEtfData } from "./justetf";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -48,9 +48,9 @@ export const SEED_CATALOG: BaseCatalogEntry[] = [
   { isin: "IE000DQLYVB9", yahooTicker: "SPEA.PA",  category: "US",       index: "S&P 500",                      ter: 0.0010, distribution: "ACC",  replication: "Synthetic", leveraged: false },
   { isin: "FR0011871128", yahooTicker: "PSP5.PA",  category: "US",       index: "S&P 500",                      ter: 0.0012, distribution: "ACC",  replication: "Synthetic", leveraged: false },
   { isin: "FR0011550193", yahooTicker: "ETZ.PA",   category: "Europe",   index: "STOXX Europe 600",             ter: 0.0019, distribution: "ACC",  replication: "Synthetic", leveraged: false },
-  { isin: "FR0007054358", yahooTicker: "MEUD.PA",  category: "Eurozone", index: "EURO STOXX 50",                ter: 0.0007, distribution: "DIST", replication: "Physical",  leveraged: false },
+  { isin: "LU1681047319", yahooTicker: "CD5.PA",   category: "Eurozone", index: "EURO STOXX 50",                ter: 0.0009, distribution: "DIST", replication: "Physical",  leveraged: false },
   { isin: "FR0013412020", yahooTicker: "PAEEM.PA", category: "Emerging", index: "MSCI Emerging Markets",        ter: 0.0030, distribution: "ACC",  replication: "Synthetic", leveraged: false },
-  { isin: "FR0011411980", yahooTicker: "TPXE.PA",  category: "Japan",    index: "TOPIX",                        ter: 0.0020, distribution: "ACC",  replication: "Synthetic", leveraged: false },
+  { isin: "FR0013411980", yahooTicker: "PTPXE.PA", category: "Japan",    index: "TOPIX",                        ter: 0.0020, distribution: "ACC",  replication: "Synthetic", leveraged: false },
   { isin: "LU1834986900", yahooTicker: "HLT.PA",   category: "Sector",   index: "STOXX Europe 600 Health Care", ter: 0.0030, distribution: "ACC",  replication: "Synthetic", leveraged: false },
 ];
 
@@ -105,15 +105,17 @@ async function buildCatalogFromDiscovery(): Promise<BaseCatalogEntry[]> {
       return SEED_CATALOG;
     }
 
-    // 2. Filtrer les PEA candidates (confiance >= 40)
+    // 2. Garder les ETFs éligibles au PEA (Boursorama ou Amundi ; confiance >= 40
+    //    d'après le nom si aucune source n'a répondu)
     //    detectCategory ne retourne plus null — les ETFs non reconnus
     //    reçoivent la catégorie "Other", ce qui permet d'inclure
     //    automatiquement tout futur ETF PEA sans modifier les patterns.
+    const pea = await assessPeaEligibility(euronextEtfs);
     const seen = new Set<string>();
     const candidates = euronextEtfs
       .map((raw) => {
         const { category, index } = detectCategory(raw.name);
-        const { confidence } = computePeaConfidence(raw.name, raw.isin);
+        const confidence = pea.get(raw.isin)?.confidence ?? 0;
         return { ...raw, category, index, confidence };
       })
       .filter((e) => {
@@ -129,7 +131,7 @@ async function buildCatalogFromDiscovery(): Promise<BaseCatalogEntry[]> {
     }
 
     console.info(
-      `[Catalog] ${candidates.length} PEA candidates (confiance >= 40) — enrichissement JustETF…`,
+      `[Catalog] ${candidates.length} ETFs éligibles PEA — enrichissement JustETF…`,
     );
 
     // 3. Enrichir par batch avec JustETF (TER, distribution, réplication)
@@ -160,10 +162,13 @@ async function buildCatalogFromDiscovery(): Promise<BaseCatalogEntry[]> {
           category: c.category,
           index: c.index ?? c.name,
           ter: jtf.ter ?? 0.003,
-          distribution: mapDistribution(jtf.distribution),
+          distribution: mapDistribution(jtf.distribution ?? c.name),
           replication: mapReplication(jtf.replication),
           leveraged: isLeveraged,
-          ...(isLeveraged ? { leverageMultiplier: 2 } : {}),
+          // « (2x) », ou « (-1x) » pour un fonds inverse
+          ...(isLeveraged
+            ? { leverageMultiplier: Number(c.name.match(/\((-?\d)x\)/i)?.[1] ?? 2) }
+            : {}),
         });
       }
 
