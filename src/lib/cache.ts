@@ -6,11 +6,10 @@ import type { EtfRankedEntry } from "@/types/etf";
  */
 export class PartialResult<T> extends Error {
   readonly name = "PartialResult";
-  constructor(
-    readonly value: T,
-    message: string,
-  ) {
+  readonly value: T;
+  constructor(value: T, message: string) {
     super(message);
+    this.value = value;
   }
 }
 
@@ -23,7 +22,30 @@ export function isPartial(error: unknown): error is PartialResult<unknown> {
 // Sans ça, chaque navigation en dev perd le cache et relance le scraping.
 const g = globalThis as unknown as {
   __etfCache?: { data: EtfRankedEntry[]; timestamp: number } | null;
+  __runs?: Map<string, { promise: Promise<unknown>; failedAt: number | null }>;
 };
+
+/**
+ * Lance un calcul coûteux une seule fois : les appels suivants attendent le même, et un
+ * échec est rendu tel quel pendant `retryAfterMs`. Sans cette pause, chaque visite
+ * relancerait des centaines de lectures vers une source déjà en panne.
+ */
+export function runOnce<T>(name: string, retryAfterMs: number, compute: () => Promise<T>): Promise<T> {
+  const runs = (g.__runs ??= new Map());
+  const last = runs.get(name);
+  if (last && (last.failedAt === null || Date.now() - last.failedAt < retryAfterMs)) {
+    return last.promise as Promise<T>;
+  }
+  const run = { promise: compute(), failedAt: null as number | null };
+  runs.set(name, run);
+  run.promise.then(
+    () => runs.delete(name),
+    () => {
+      run.failedAt = Date.now();
+    },
+  );
+  return run.promise;
+}
 
 // Courte : la copie durable est dans le cache de données de Next (voir etf-data.ts)
 const CACHE_DURATION_MS = 10 * 60 * 1000;

@@ -19,7 +19,7 @@ import {
 } from "./euronext";
 import { assessPeaEligibility } from "./pea-eligibility";
 import { scrapeJustEtf, type JustEtfData } from "./justetf";
-import { isPartial, PartialResult } from "./cache";
+import { isPartial, PartialResult, runOnce } from "./cache";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -67,7 +67,6 @@ export const SEED_CATALOG: BaseCatalogEntry[] = [
 
 const g = globalThis as unknown as {
   __catalogPending?: Promise<CatalogState> | null;
-  __catalogFailure?: { error: unknown; at: number } | null;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -83,25 +82,14 @@ const g = globalThis as unknown as {
  * numéro si la forme des données change.
  */
 const loadCatalog = unstable_cache(
-  buildUnlessJustFailed.bind(null),
+  buildOnce.bind(null),
   ["etf-catalog-2"],
   { revalidate: 24 * 60 * 60 },
 );
 
-const RETRY_AFTER_FAILURE_MS = 60 * 60 * 1000;
-
-/** Après un échec, attend une heure : insister prolongerait le blocage d'une source. */
-async function buildUnlessJustFailed(): Promise<BaseCatalogEntry[]> {
-  const failure = g.__catalogFailure;
-  if (failure && Date.now() - failure.at < RETRY_AFTER_FAILURE_MS) throw failure.error;
-  try {
-    const catalog = await buildCatalogFromDiscovery();
-    g.__catalogFailure = null;
-    return catalog;
-  } catch (error) {
-    g.__catalogFailure = { error, at: Date.now() };
-    throw error;
-  }
+/** Une heure de pause après un échec : JustETF bloque ceux qui insistent. */
+function buildOnce(): Promise<BaseCatalogEntry[]> {
+  return runOnce("catalog", 60 * 60 * 1000, buildCatalogFromDiscovery);
 }
 
 export interface CatalogState {

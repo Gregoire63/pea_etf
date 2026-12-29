@@ -9,6 +9,7 @@
  */
 
 import { getCachedEtfs, setCachedEtfs } from "@/lib/cache";
+import { rankingAgeMs } from "@/lib/etf-data";
 import { getCatalog, etfNames, extractIssuer } from "@/lib/etf-catalog";
 import type { BaseCatalogEntry } from "@/lib/etf-catalog";
 import { fetchEtfQuote, fetchHistoricalPrices } from "@/lib/yahoo-finance";
@@ -132,9 +133,12 @@ function buildPartialEntry(raw: RawEtfData): EtfRankedEntry {
 
 // ── SSE route handler ───────────────────────────────────────────────────────
 
+const FRESH_MS = 10 * 60 * 1000;
+
 export async function GET() {
   const cached = getCachedEtfs();
-  if (cached) {
+  // La mémoire peut contenir un classement calculé il y a des heures
+  if (cached && rankingAgeMs(cached) < FRESH_MS) {
     const body = `data: ${JSON.stringify({ type: "complete", etfs: cached, progress: 100 })}\n\n`;
     return new Response(body, {
       headers: {

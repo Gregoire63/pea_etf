@@ -10,7 +10,7 @@ import {
   ytdReturn,
 } from "./calculations";
 import { computeScore, computeDynamicBenchmarks } from "./scoring";
-import { getCachedEtfs, isPartial, PartialResult, setCachedEtfs } from "./cache";
+import { getCachedEtfs, isPartial, PartialResult, runOnce, setCachedEtfs } from "./cache";
 import {
   getCatalog,
   getCatalogState,
@@ -103,6 +103,10 @@ export function rankingAgeMs(entries: EtfRankedEntry[]): number {
   return entries.length > 0 ? Date.now() - Date.parse(entries[0].lastUpdated) : Infinity;
 }
 
+function computeRankingOnce(readCatalog: () => Promise<CatalogState>): Promise<EtfRankedEntry[]> {
+  return runOnce("ranking", 10 * 60 * 1000, () => computeCompleteRanking(readCatalog));
+}
+
 async function computeCompleteRanking(
   readCatalog: () => Promise<CatalogState>,
 ): Promise<EtfRankedEntry[]> {
@@ -125,7 +129,7 @@ async function computeCompleteRanking(
 function loadRanking(): Promise<EtfRankedEntry[]> {
   const outsideCache = AsyncLocalStorage.snapshot();
   const load = unstable_cache(
-    computeCompleteRanking.bind(null, () => outsideCache(getCatalogState)),
+    computeRankingOnce.bind(null, () => outsideCache(getCatalogState)),
     ["etf-ranking-2"],
     { revalidate: RANKING_MAX_AGE_S },
   );
