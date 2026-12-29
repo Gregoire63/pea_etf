@@ -22,8 +22,8 @@
 import type { UserProfile } from "@/hooks/use-user-profile";
 import type { EtfCategory, EtfRankedEntry } from "@/types/etf";
 import type { BrokerId } from "@/types/broker";
-import { hasReducedFeesForBroker, ALL_FREE_BROKER_IDS } from "./broker-partnerships";
-import { getBrokerById, estimateTradeFee } from "./brokers";
+import { hasReducedFeesForBroker, ALL_FREE_BROKER_IDS } from "./broker-partnerships.ts";
+import { getBrokerById, estimateTradeFee } from "./brokers.ts";
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -129,7 +129,7 @@ const FALLBACK_ETF: Record<string, { isin: string; ticker: string; shortName: st
   WPEA:  { isin: "IE0002XZSHO1", ticker: "WPEA.PA",  shortName: "iShares MSCI World Swap PEA",        index: "MSCI World" },
   SPEA:  { isin: "IE000DQLYVB9", ticker: "SPEA.PA",  shortName: "iShares S&P 500 Swap PEA",           index: "S&P 500" },
   PSP5:  { isin: "FR0011871128", ticker: "PSP5.PA",  shortName: "Amundi PEA S&P 500",                 index: "S&P 500" },
-  ETZ:   { isin: "FR0011550193", ticker: "ETZ.PA",   shortName: "Amundi STOXX Europe 600",            index: "STOXX Europe 600" },
+  ETZ:   { isin: "FR0011550193", ticker: "ETZ.PA",   shortName: "BNP Paribas Easy STOXX Europe 600",  index: "STOXX Europe 600" },
   CD5:   { isin: "LU1681047319", ticker: "CD5.PA",   shortName: "Amundi EURO STOXX 50 (Distribuant)", index: "EURO STOXX 50" },
   PAEEM: { isin: "FR0013412020", ticker: "PAEEM.PA", shortName: "Amundi MSCI Emerging Markets PEA",   index: "MSCI Emerging Markets" },
   PTPXE: { isin: "FR0013411980", ticker: "PTPXE.PA", shortName: "Amundi PEA Japan TOPIX",             index: "TOPIX" },
@@ -199,6 +199,7 @@ function selectBestForSlot(
     .filter((etf) => !slot.excludeLeveraged || !etf.leveraged)
     .filter((etf) => !slot.distribution || etf.distribution === slot.distribution)
     .filter((etf) => !alreadySelected.has(etf.isin))
+    .filter((etf) => !NARROW_FUND.test(`${etf.index} ${etf.name}`))
     .filter((etf) => etf.score >= preFilterThreshold)
     .filter((etf) => {
       if (slot.allowedIndices) {
@@ -366,7 +367,7 @@ function generateBrokerNote(selection: SlotSelection, brokerId?: string): string
       return (
         ` \u2B50 Privil\u00e9gi\u00e9 gr\u00e2ce aux ${dealLabel} chez votre courtier (${selection.etf.issuer}).` +
         ` Sans cet avantage, ${neutral.shortName ?? neutral.name} (score ${neutral.score}/100) aurait \u00e9t\u00e9 choisi,` +
-        ` mais l'\u00e9conomie de frais compense la diff\u00e9rence de score (${Math.abs(scoreDiff)} pts).`
+        ` mais l'\u00e9conomie de frais compense la diff\u00e9rence de score (${Math.abs(scoreDiff).toFixed(1)} pts).`
       );
     }
     return ` \u2B50 Bonus suppl\u00e9mentaire : ${dealLabel} chez votre courtier (${selection.etf.issuer}).`;
@@ -380,6 +381,17 @@ function generateBrokerNote(selection: SlotSelection, brokerId?: string): string
   return "";
 }
 
+/** Zone du fonds choisi : le créneau « Europe Large » accepte aussi les fonds de la zone euro. */
+function europeNote(etf: EtfRankedEntry): string {
+  if (etf.category === "Eurozone") {
+    return " Entreprises de la zone euro, cotées en euros : pas de risque de change.";
+  }
+  if (etf.category === "Europe") {
+    return " Entreprises de toute l'Europe, dont le Royaume-Uni et la Suisse : une partie du fonds dépend de la livre et du franc suisse.";
+  }
+  return "";
+}
+
 function generateReason(
   etf: EtfRankedEntry,
   role: EtfRole,
@@ -390,7 +402,7 @@ function generateReason(
 ): string {
   const perf = etf.return5y ?? etf.return3y ?? etf.return1y;
   const perfLabel = etf.return5y !== null ? "5 ans" : etf.return3y !== null ? "3 ans" : "1 an";
-  const divReason = slot.diversificationReason;
+  const divReason = slot.diversificationReason + europeNote(etf);
 
   // Note ACC/DIST
   const distNote = etf.distribution === "DIST"
@@ -404,7 +416,10 @@ function generateReason(
 
   if (role === "C\u0153ur") {
     const parts = [
-      `Meilleur score (${etf.score}/100) parmi les ETF ${slot.label}`,
+      // Un avantage courtier peut faire passer un fonds devant un autre mieux noté
+      selection?.dealChangedPick
+        ? `Score ${etf.score}/100`
+        : `Meilleur score (${etf.score}/100) parmi les ETF ${slot.label} capitalisants`,
       `TER ${fmtTer(etf.ter)}`,
     ];
     if (perf !== null) parts.push(`rendement ${perfLabel} ${fmtPct(perf)}`);
@@ -413,17 +428,15 @@ function generateReason(
   }
 
   if (role === "Compl\u00e9ment") {
-    const parts: string[] = [divReason];
-    parts.push(`Score ${etf.score}/100, TER ${fmtTer(etf.ter)}`);
+    const parts = [`Score ${etf.score}/100, TER ${fmtTer(etf.ter)}`];
     if (perf !== null) parts.push(`perf. ${perfLabel} : ${fmtPct(perf)}`);
-    return parts.join(". ") + "." + distNote + brokerNote;
+    return `${divReason} ${parts.join(", ")}.` + distNote + brokerNote;
   }
 
   // Satellite
-  const parts: string[] = [divReason];
-  parts.push(`Score ${etf.score}/100`);
+  const parts = [`Score ${etf.score}/100`];
   if (perf !== null) parts.push(`${fmtPct(perf)} sur ${perfLabel}`);
-  return parts.join(". ") + "." + distNote + brokerNote;
+  return `${divReason} ${parts.join(", ")}.` + distNote + brokerNote;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -594,10 +607,19 @@ function shouldSimplify(
 const DEFENSIVE_SECTOR_INDICES = ["health", "utilities", "consumer staples", "water", "stapl"];
 // Slot « Europe Large » : indices larges seulement, pas un seul pays (Espagne…)
 const BROAD_EUROPE_INDICES = ["stoxx europe 600", "msci europe", "ftse developed europe", "msci emu", "euro stoxx"];
-// Slot dividendes : toute la zone euro, pas un seul pays (Grèce, Italie…)
+// Slots zone euro : toute la zone, pas un seul pays (Espagne, Grèce, Italie…)
 const BROAD_EUROZONE_INDICES = ["msci emu", "euro stoxx"];
 // Secteurs cycliques : proscrits des slots défensifs
 const CYCLICAL_SECTOR_INDICES = ["bank", "technolog", "energy", "real estate", "immob", "luxu", "robot", "ai"];
+// Slot émergents : tous les pays émergents, pas un seul (Brésil, Afrique du Sud…)
+const BROAD_EMERGING_INDICES = ["emerging markets"];
+// Petites valeurs ou une seule région, tous slots : l'indice déduit du nom (euronext.ts)
+// ne le dit pas toujours, « MSCI Emerging Latin America » y devient « MSCI Emerging Markets »
+const NARROW_FUND = /\b(?:small|mid|ex|latin\w*|asi[ae]|emea)\b/i;
+
+// Textes communs aux profils : vrais pour tout fonds que le slot peut choisir
+const EUROPE_REASON = "Réduit la dépendance aux États-Unis, qui pèsent environ 70 % du MSCI World. Dividendes en général plus élevés qu'aux États-Unis.";
+const DEFENSIVE_SECTOR_REASON = "Secteur défensif : santé, services publics (eau, énergie) ou consommation courante. La demande y dépend peu de la conjoncture, ce qui limite en général les baisses en période de crise.";
 
 function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
   if (riskProfile === "agressif") {
@@ -607,10 +629,10 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
             label: "Monde", categories: ["World"], excludeLeveraged: true, distribution: "ACC",
             weight: 80, role: "Cœur", fallbackIsin: "IE0002XZSHO1",
             minWeight: 70, maxWeight: 85,
-            diversificationReason: "Base mondiale : 1 500+ entreprises, 23 pays développés, 11 secteurs en un seul ETF. Capitalisant pour maximiser les intérêts composés.",
+            diversificationReason: "Base mondiale : de grandes entreprises des pays développés, dans tous les secteurs, en un seul ETF. Capitalisant pour maximiser les intérêts composés.",
           },
           {
-            label: "Émergents", categories: ["Emerging"], excludeLeveraged: true, distribution: "ACC",
+            label: "Émergents", categories: ["Emerging"], allowedIndices: BROAD_EMERGING_INDICES, excludeLeveraged: true, distribution: "ACC",
             weight: 20, role: "Complément", fallbackIsin: "FR0013412020",
             minWeight: 15, maxWeight: 30,
             diversificationReason: "Couvre les marchés absents du MSCI World (Chine, Inde, Brésil) — 40% du PIB mondial, corrélation modérée (~0.65) avec les pays développés.",
@@ -621,10 +643,10 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
             label: "Monde", categories: ["World"], excludeLeveraged: true, distribution: "ACC",
             weight: 50, role: "Cœur", fallbackIsin: "IE0002XZSHO1",
             minWeight: 40, maxWeight: 60,
-            diversificationReason: "Socle diversifié : 1 500+ entreprises dans 23 pays développés couvrant 11 secteurs GICS. ACC = réinvestissement automatique des dividendes.",
+            diversificationReason: "Socle diversifié : de grandes entreprises des pays développés, dans tous les secteurs. ACC = réinvestissement automatique des dividendes.",
           },
           {
-            label: "Émergents", categories: ["Emerging"], excludeLeveraged: true, distribution: "ACC",
+            label: "Émergents", categories: ["Emerging"], allowedIndices: BROAD_EMERGING_INDICES, excludeLeveraged: true, distribution: "ACC",
             weight: 20, role: "Complément", fallbackIsin: "FR0013412020",
             minWeight: 10, maxWeight: 25,
             diversificationReason: "Diversification géographique clé : marchés absents du World (Chine, Inde, Brésil), ~40% du PIB mondial, corrélation modérée (~0.65) avec les développés. Valorisations attractives (P/E ~12x vs ~22x US).",
@@ -633,12 +655,11 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
             label: "Europe Large", categories: ["Europe", "Eurozone"], excludeLeveraged: true, distribution: "ACC",
             weight: 15, role: "Complément", fallbackIsin: "FR0011550193",
             allowedIndices: BROAD_EUROPE_INDICES,
-            excludeIndices: ["small cap"],
             minWeight: 10, maxWeight: 25,
-            diversificationReason: "Renforce l'Europe sous-représentée dans le World (~20%). Valorisations attractives (P/E ~14 vs ~22 US), dividendes plus élevés (~3% vs ~1.5% US), secteurs forts : luxe, pharma, industrie.",
+            diversificationReason: EUROPE_REASON,
           },
           {
-            label: "Asie / Japon", categories: ["Japan", "Asia"], excludeLeveraged: true, distribution: "ACC",
+            label: "Japon", categories: ["Japan"], excludeLeveraged: true, distribution: "ACC",
             weight: 10, role: "Satellite", fallbackIsin: "FR0013411980",
             minWeight: 5, maxWeight: 15,
             diversificationReason: "Faible corrélation avec les marchés US/Europe (~0.50). Le Japon est la 4e économie mondiale avec des réformes de gouvernance en cours (Tokyo Stock Exchange). Décorrélation structurelle bénéfique pour le portefeuille.",
@@ -649,7 +670,7 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
             minWeight: 3, maxWeight: 10,
             allowedIndices: DEFENSIVE_SECTOR_INDICES,
             excludeIndices: CYCLICAL_SECTOR_INDICES,
-            diversificationReason: "Secteur défensif (santé, utilities) : résiste aux récessions, décorrélé de la tech (~0.70 avec le World), amortit les chocs du marché. Protection en cas de bear market.",
+            diversificationReason: DEFENSIVE_SECTOR_REASON,
           },
         ];
   }
@@ -661,7 +682,7 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
             label: "Monde", categories: ["World"], excludeLeveraged: true, distribution: "ACC",
             weight: 100, role: "Cœur", fallbackIsin: "IE0002XZSHO1",
             minWeight: 100, maxWeight: 100,
-            diversificationReason: "Un seul ETF ACC couvrant 1 500+ entreprises dans 23 pays et 11 secteurs — le meilleur compromis coût/diversification pour les petits versements. Les dividendes sont automatiquement réinvestis.",
+            diversificationReason: "Un seul ETF ACC couvrant de grandes entreprises des pays développés, dans tous les secteurs — le meilleur compromis coût/diversification pour les petits versements. Les dividendes sont automatiquement réinvestis.",
           },
         ]
       : [
@@ -669,27 +690,27 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
             label: "Monde", categories: ["World"], excludeLeveraged: true, distribution: "ACC",
             weight: 50, role: "Cœur", fallbackIsin: "IE0002XZSHO1",
             minWeight: 40, maxWeight: 60,
-            diversificationReason: "Socle mondial diversifié sur 23 pays développés et 11 secteurs GICS. ACC = capitalisation optimale sans friction de réinvestissement.",
+            diversificationReason: "Socle mondial diversifié sur les pays développés et tous les secteurs. ACC = capitalisation optimale sans friction de réinvestissement.",
           },
           {
             label: "Europe Large", categories: ["Europe", "Eurozone"], excludeLeveraged: true, distribution: "ACC",
             weight: 20, role: "Complément", fallbackIsin: "FR0011550193",
             allowedIndices: BROAD_EUROPE_INDICES,
-            excludeIndices: ["small cap"],
             minWeight: 10, maxWeight: 25,
-            diversificationReason: "Réduit la dépendance aux US (~70% du World). Valorisations européennes attractives, dividendes plus élevés (~3% vs ~1.5% US). Pas de risque de change sur la part EUR.",
+            diversificationReason: EUROPE_REASON,
           },
           {
-            label: "Émergents", categories: ["Emerging"], excludeLeveraged: true, distribution: "ACC",
+            label: "Émergents", categories: ["Emerging"], allowedIndices: BROAD_EMERGING_INDICES, excludeLeveraged: true, distribution: "ACC",
             weight: 15, role: "Complément", fallbackIsin: "FR0013412020",
             minWeight: 10, maxWeight: 20,
             diversificationReason: "Couverture des marchés en forte croissance (Inde, Asie du Sud-Est), absents du MSCI World. Corrélation modérée (~0.65) → réduit la volatilité globale du portefeuille.",
           },
           {
-            label: "Zone Euro / France dividendes", categories: ["Eurozone", "France"], excludeLeveraged: true,
+            label: "Zone Euro", categories: ["Eurozone"], excludeLeveraged: true,
             weight: 10, role: "Satellite", fallbackIsin: "LU1681047319",
+            allowedIndices: BROAD_EUROZONE_INDICES,
             minWeight: 5, maxWeight: 15,
-            diversificationReason: "Ancrage local zone euro, exposition aux champions européens (LVMH, TotalEnergies, SAP). Pas de risque de change, complément de revenus via dividendes pour les ETFs DIST.",
+            diversificationReason: "Renfort de la zone euro, déjà présente dans les lignes Monde et Europe.",
           },
           {
             label: "Sectoriel défensif", categories: ["Sector"], excludeLeveraged: true, distribution: "ACC",
@@ -697,7 +718,7 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
             minWeight: 3, maxWeight: 10,
             allowedIndices: DEFENSIVE_SECTOR_INDICES,
             excludeIndices: CYCLICAL_SECTOR_INDICES,
-            diversificationReason: "Protection sectorielle : santé ou utilities résistent aux récessions et sont faiblement corrélés aux indices larges. Amortisseur en cas de crise.",
+            diversificationReason: DEFENSIVE_SECTOR_REASON,
           },
         ];
   }
@@ -712,14 +733,14 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
           label: "Monde", categories: ["World"], excludeLeveraged: true, distribution: "ACC",
           weight: 60, role: "Cœur", fallbackIsin: "IE0002XZSHO1",
           minWeight: 50, maxWeight: 70,
-          diversificationReason: "Base mondiale diversifiée pour protéger contre l'inflation et le risque pays, même proche de la retraite. ACC maintenu pour le cœur car l'horizon résiduel reste > 5 ans.",
+          diversificationReason: "Base mondiale diversifiée pour protéger contre l'inflation et le risque pays, même proche de la retraite.",
         },
         {
           label: "Zone Euro dividendes", categories: ["Eurozone"], excludeLeveraged: true, distribution: "DIST",
           weight: 40, role: "Complément", fallbackIsin: "LU1681047319",
           allowedIndices: BROAD_EUROZONE_INDICES,
           minWeight: 30, maxWeight: 50,
-          diversificationReason: "ETF distribuant : dividendes versés en cash. Prépare la phase de rente avec des revenus réguliers en euros, sans risque de change. Évite de vendre en marché baissier (risque de séquence).",
+          diversificationReason: "ETF distribuant : dividendes versés en cash. Prépare la phase de rente avec des revenus réguliers en euros. Évite de vendre en marché baissier (risque de séquence).",
         },
       ]
     : [
@@ -733,9 +754,8 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
           label: "Europe Large", categories: ["Europe", "Eurozone"], excludeLeveraged: true, distribution: "ACC",
           weight: 20, role: "Complément", fallbackIsin: "FR0011550193",
           allowedIndices: BROAD_EUROPE_INDICES,
-          excludeIndices: ["small cap"],
           minWeight: 15, maxWeight: 25,
-          diversificationReason: "Large exposition européenne à volatilité modérée. 600 entreprises, 17 pays. Pas de risque de change, complète les 50 titres de l'EURO STOXX. Volatilité historiquement plus faible qu'un indice mondial.",
+          diversificationReason: EUROPE_REASON,
         },
         {
           label: "Zone Euro dividendes", categories: ["Eurozone"], excludeLeveraged: true, distribution: "DIST",
@@ -750,13 +770,13 @@ function getSlots(riskProfile: RiskProfile, simplify: boolean): StrategySlot[] {
           minWeight: 5, maxWeight: 15,
           allowedIndices: DEFENSIVE_SECTOR_INDICES,
           excludeIndices: CYCLICAL_SECTOR_INDICES,
-          diversificationReason: "Secteur santé ou utilities : amortisseur de crises par excellence. Performance stable même en récession, faible corrélation avec les marchés cycliques. Réduit le max drawdown du portefeuille global.",
+          diversificationReason: DEFENSIVE_SECTOR_REASON,
         },
         {
-          label: "Émergents", categories: ["Emerging"], excludeLeveraged: true, distribution: "ACC",
+          label: "Émergents", categories: ["Emerging"], allowedIndices: BROAD_EMERGING_INDICES, excludeLeveraged: true, distribution: "ACC",
           weight: 10, role: "Satellite", fallbackIsin: "FR0013412020",
           minWeight: 5, maxWeight: 15,
-          diversificationReason: "Même à horizon court, 10% d'émergents protège contre l'inflation et capte la croissance mondiale. Position modeste = impact volatilité limité sur le portefeuille global.",
+          diversificationReason: "Même à horizon court, une petite part d'émergents capte la croissance mondiale. Position modeste = impact volatilité limité sur le portefeuille global.",
         },
       ];
 }
@@ -974,13 +994,13 @@ function buildStaticStrategy(
   if (riskProfile === "agressif") {
     const etfs: StrategyEtf[] = simplify
       ? [
-          { ...E.WPEA,  weight: 80, role: "Cœur",      reason: "Base mondiale ACC : 1 500+ entreprises, 23 pays développés, 11 secteurs. Réinvestissement automatique des dividendes." },
+          { ...E.WPEA,  weight: 80, role: "Cœur",      reason: "Base mondiale ACC : plus de 1 000 entreprises, 23 pays développés, 11 secteurs. Réinvestissement automatique des dividendes." },
           { ...E.PAEEM, weight: 20, role: "Complément", reason: "Marchés absents du World (Chine, Inde, Brésil) — 40% du PIB mondial, corrélation modérée (~0.65) avec les développés." },
         ]
       : [
-          { ...E.WPEA,  weight: 50, role: "Cœur",      reason: "Socle diversifié ACC : 1 500+ entreprises dans 23 pays développés, 11 secteurs. Intérêts composés optimaux." },
+          { ...E.WPEA,  weight: 50, role: "Cœur",      reason: "Socle diversifié ACC : plus de 1 000 entreprises dans 23 pays développés, 11 secteurs. Intérêts composés optimaux." },
           { ...E.PAEEM, weight: 20, role: "Complément", reason: "Diversification géographique clé : Chine, Inde, Brésil — croissance supérieure, corrélation modérée (~0.65). Valorisations attractives (P/E ~12x)." },
-          { ...E.ETZ,   weight: 15, role: "Complément", reason: "Renforce l'Europe : 600 entreprises, valorisations attractives (P/E ~14 vs ~22 US), pas de risque de change." },
+          { ...E.ETZ,   weight: 15, role: "Complément", reason: "Renforce l'Europe : 600 entreprises de 17 pays, dont le Royaume-Uni et la Suisse." },
           { ...E.PTPXE, weight: 10, role: "Satellite",  reason: "Japon : 4e économie mondiale, faible corrélation avec US/Europe (~0.50). Réformes de gouvernance en cours." },
           { ...E.HLT,   weight: 5,  role: "Satellite",  reason: "Secteur santé européen : défensif, résiste aux récessions, décorrélé de la tech." },
         ];
@@ -989,10 +1009,10 @@ function buildStaticStrategy(
 
   if (riskProfile === "équilibré") {
     const etfs: StrategyEtf[] = simplify
-      ? [{ ...E.WPEA, weight: 100, role: "Cœur", reason: "Un seul ETF ACC couvrant 1 500+ entreprises, 23 pays, 11 secteurs — meilleur compromis coût/diversification. Dividendes réinvestis automatiquement." }]
+      ? [{ ...E.WPEA, weight: 100, role: "Cœur", reason: "Un seul ETF ACC couvrant plus de 1 000 entreprises, 23 pays, 11 secteurs — meilleur compromis coût/diversification. Dividendes réinvestis automatiquement." }]
       : [
           { ...E.WPEA,  weight: 50, role: "Cœur",      reason: "Socle mondial ACC diversifié sur 23 pays et 11 secteurs. Capitalisation optimale." },
-          { ...E.ETZ,   weight: 20, role: "Complément", reason: "Réduit la dépendance aux US (~70% du World). Valorisations européennes attractives, pas de risque de change." },
+          { ...E.ETZ,   weight: 20, role: "Complément", reason: "Réduit la dépendance aux US (~70% du World) : 600 entreprises de 17 pays, dont le Royaume-Uni et la Suisse." },
           { ...E.PAEEM, weight: 15, role: "Complément", reason: "Marchés en forte croissance absents du World. Corrélation modérée (~0.65) → réduit la volatilité." },
           { ...E.CD5,   weight: 10, role: "Satellite",  reason: "Ancrage zone euro, champions européens, dividendes en cash (DIST) pour complément de revenus." },
           { ...E.HLT,   weight: 5,  role: "Satellite",  reason: "Protection sectorielle : santé résiste aux récessions, amortisseur de crise." },
@@ -1008,7 +1028,7 @@ function buildStaticStrategy(
       ]
     : [
         { ...E.WPEA,  weight: 40, role: "Cœur",      reason: "Socle mondial ACC — diversification géographique et sectorielle indispensable." },
-        { ...E.ETZ,   weight: 20, role: "Complément", reason: "Large exposition européenne à volatilité modérée. 600 entreprises, 17 pays, pas de risque de change." },
+        { ...E.ETZ,   weight: 20, role: "Complément", reason: "Large exposition européenne : 600 entreprises de 17 pays, dont le Royaume-Uni et la Suisse." },
         { ...E.CD5,   weight: 20, role: "Complément", reason: "Distribuant (DIST) — dividendes versés en cash une fois par an. TER ultra-bas (0.09%). Prépare la phase de rente sans vendre de parts." },
         { ...E.HLT,   weight: 10, role: "Satellite",  reason: "Secteur santé : amortisseur de crises, performance stable même en récession. Réduit le max drawdown." },
         { ...E.PAEEM, weight: 10, role: "Satellite",  reason: "10% d'émergents protège contre l'inflation et capte la croissance mondiale." },
@@ -1038,7 +1058,7 @@ export function computePortfolioStrategy(
     : buildStaticStrategy(riskProfile, simplify);
 
   const brokerName = brokerId ? getBrokerName(brokerId) : null;
-  const rationale = generateRationale(riskProfile, timeHorizon, etfs.length, useDynamic ?? false, brokerName);
+  const rationale = generateRationale(riskProfile, simplify, timeHorizon, etfs.length, useDynamic ?? false, brokerName);
 
   return {
     riskProfile,
@@ -1063,13 +1083,14 @@ function getBrokerName(brokerId: string): string | null {
 
 function generateRationale(
   riskProfile: RiskProfile,
+  simplify: boolean,
   timeHorizon: number,
   nbEtfs: number,
   dynamic: boolean,
   brokerName: string | null,
 ): string {
   const diversNote = nbEtfs >= 3
-    ? ` Le portefeuille couvre ${nbEtfs} zones/secteurs distincts pour réduire le risque par la diversification.`
+    ? ` Le portefeuille répartit vos versements entre ${nbEtfs} ETF pour réduire le risque.`
     : "";
   const dynamicNote = dynamic
     ? " Les ETFs sont sélectionnés dynamiquement parmi les mieux notés du PEA, avec des poids optimisés selon le rendement net de frais."
@@ -1085,7 +1106,7 @@ function generateRationale(
     return (
       `Avec ${timeHorizon} ans d'horizon, vous pouvez absorber la volatilité court terme ` +
       `et profiter pleinement des intérêts composés. La diversification géographique ` +
-      `(développés + émergents + Asie) maximise les chances de capter la croissance mondiale. ` +
+      `maximise les chances de capter la croissance mondiale. ` +
       `Les rendements affichés tiennent compte du volatility drag et des frais.` +
       accDistNote + diversNote + brokerNote + dynamicNote
     );
@@ -1094,15 +1115,18 @@ function generateRationale(
   if (riskProfile === "équilibré") {
     return (
       `Avec ${timeHorizon} ans devant vous, l'équilibre entre croissance et sécurité passe par ` +
-      `la diversification : marchés développés, Europe, émergents et un secteur défensif. ` +
-      `Chaque zone couvre des cycles économiques différents pour lisser la performance.` +
+      (simplify
+        ? `la diversification : un seul ETF mondial répartit déjà vos versements entre de nombreux pays et secteurs.`
+        : `la diversification : marchés développés, Europe, émergents et un secteur défensif.`) +
       accDistNote + diversNote + brokerNote + dynamicNote
     );
   }
 
   return (
     `À ${timeHorizon} an${timeHorizon > 1 ? "s" : ""} de la retraite, la diversification protège ` +
-    `votre capital : marchés mondiaux, Europe stable, dividendes réguliers et un secteur défensif.` +
+    (simplify
+      ? `votre capital : marchés mondiaux et dividendes de la zone euro.`
+      : `votre capital : marchés mondiaux, Europe, dividendes de la zone euro et un secteur défensif.`) +
     accDistNote +
     ` L'objectif est de réduire la volatilité tout en maintenant un rendement supérieur à l'inflation.` +
     diversNote + brokerNote + dynamicNote
