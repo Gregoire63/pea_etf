@@ -36,6 +36,11 @@ function isTradingDay(utcDay: number): boolean {
   return !["01-01", "05-01", "12-25", "12-26"].includes(date.toISOString().slice(5, 10));
 }
 
+/** Jour à Paris : AAAA-MM-JJ */
+export function parisDay(date: Date): string {
+  return date.toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+}
+
 export function getTradingSession(now: Date): TradingSession {
   // « 2026-12-29 21:30 », heure de Paris
   const [today, time] = now
@@ -54,6 +59,6 @@ export function getTradingSession(now: Date): TradingSession {
   return { open, day: new Date(day).toISOString().slice(0, 10), half: isHalf(day) };
 }
 
-export function isMarketOpen(): boolean {
-  return getTradingSession(new Date()).open;
+export function isMarketOpen(now = new Date()): boolean {
+  return getTradingSession(now).open;
 }

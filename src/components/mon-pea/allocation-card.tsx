@@ -44,7 +44,9 @@ export function AllocationCard({ positions }: { positions: PeaPosition[] }) {
   return (
     <Card id="cible" className="scroll-mt-20">
       <CardHeader>
-        <CardTitle>{hasPositions ? "Répartition réelle et cible" : "Répartition cible"}</CardTitle>
+        <CardTitle>
+          <h2>{hasPositions ? "Répartition réelle et cible" : "Répartition cible"}</h2>
+        </CardTitle>
         <p className="text-sm text-muted-foreground">
           Modifiez la cible ici, ou partez d&apos;une répartition de{" "}
           <Link href="/portfolio" className="underline underline-offset-4">
