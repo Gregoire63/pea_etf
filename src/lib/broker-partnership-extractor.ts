@@ -207,19 +207,23 @@ interface BrokerPartnershipHint {
   descriptionTemplate: string;
 }
 
+/** Partenariats terminés que des comparateurs citent encore. */
+const ENDED_DEALS: ReadonlySet<string> = new Set([
+  "boursobank:iShares", // remplacé par Amundi le 5 octobre 2026
+]);
+
 const BROKER_PARTNERSHIP_HINTS: Record<string, BrokerPartnershipHint[]> = {
   boursobank: [
     {
-      issuer: "iShares",
+      issuer: "Amundi",
       dealType: "free",
       patterns: [
-        /boursomarkets[^.]{0,40}(?:iShares|BlackRock)/i,
-        /(?:iShares|BlackRock)[^.]{0,40}boursomarkets/i,
-        /(?:iShares|BlackRock)[^.]{0,40}0\s*[€%]\s*(?:de\s+)?frais/i,
-        /boursomarkets[^.]{0,40}0\s*[€%]/i,
+        /boursomarkets[^.]{0,40}Amundi/i,
+        /Amundi[^.]{0,40}boursomarkets/i,
+        /Amundi[^.]{0,40}0\s*[€%]\s*(?:de\s+)?frais/i,
       ],
       badgeLabel: "0 EUR frais",
-      descriptionTemplate: "BoursoMarkets : ETF iShares (BlackRock) sans frais",
+      descriptionTemplate: "BoursoMarkets : sélection d'ETF Amundi sans frais",
     },
   ],
   fortuneo: [
@@ -375,7 +379,7 @@ export function extractBrokerPartnerships(
   const sentences = toSentences(text);
   for (const sentence of sentences) {
     const deal = analyzeSentence(sentence, brokerId, brokerName);
-    if (deal) {
+    if (deal && !ENDED_DEALS.has(`${brokerId}:${deal.issuer}`)) {
       const key = `${deal.issuer}:${deal.dealType}`;
       if (!seenIssuers.has(key)) {
         seenIssuers.add(key);

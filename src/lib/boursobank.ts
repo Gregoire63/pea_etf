@@ -30,6 +30,8 @@ export interface BoursobankData {
   trackingError?: number;
   /** TER en fraction décimale (ex: 0.0020 pour 0.20 %), extrait de la fiche tracker */
   ter?: number;
+  /** ETF de la sélection BoursoMarkets : achat sans frais de courtage. Absent si la fiche est illisible. */
+  boursomarkets?: boolean;
   error?: string;
 }
 
@@ -56,6 +58,29 @@ function parseNum(s: string): number | undefined {
   return isNaN(n) ? undefined : n;
 }
 
+/**
+ * Cotation en direct du titre demandé. La page en contient plusieurs (bandeau
+ * d'indices et de contrats à terme) : on ne garde que celle du bon symbole.
+ */
+function extractLiveQuote(html: string, symbol: string): BoursobankQuote | undefined {
+  for (const [, raw] of html.matchAll(/data-ist-init="([^"]*)"/g)) {
+    try {
+      const q = JSON.parse(raw.replace(/&quot;/g, '"'));
+      if (q.symbol !== symbol || !(q.last > 0)) continue;
+      return {
+        price: q.last,
+        change1dPercent: typeof q.variation === "number" ? q.variation * 100 : undefined,
+        volume: q.totalVolume,
+        high: q.high,
+        low: q.low,
+      };
+    } catch {
+      // Bloc illisible : on essaie le suivant
+    }
+  }
+  return undefined;
+}
+
 // Essaie d'extraire un nombre après un pattern regex dans le HTML
 function extractNum(html: string, pattern: RegExp): number | undefined {
   const m = html.match(pattern);
@@ -79,6 +104,8 @@ export async function scrapeBoursobank(ticker: string): Promise<BoursobankData> 
     }
 
     const html = await res.text();
+    result.boursomarkets = html.includes('title="Produit Boursomarkets"');
+    result.quote = extractLiveQuote(html, getBoursoTicker(ticker));
 
     // ─── 1. __NEXT_DATA__ (si le site utilise Next.js) ───────────────────────
     const nextMatch = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
@@ -154,7 +181,7 @@ export async function scrapeBoursobank(ticker: string): Promise<BoursobankData> 
 
     // ─── 2. Embedded JSON blobs ────────────────────────────────────────────────
     // Cherche des objets JSON contenant des données de cotation
-    const jsonBlobs = html.matchAll(/"lastPrice"\s*:\s*([\d.]+)/g);
+    const jsonBlobs = result.quote ? [] : html.matchAll(/"lastPrice"\s*:\s*([\d.]+)/g);
     for (const m of jsonBlobs) {
       const price = parseNum(m[1]);
       if (price && price > 0) {
@@ -180,14 +207,6 @@ export async function scrapeBoursobank(ticker: string): Promise<BoursobankData> 
           result.quote = { price };
           break;
         }
-      }
-
-      if (result.quote) {
-        result.quote.change1dPercent = extractNum(
-          html,
-          /([+-]?[\d,.]+)\s*%.*variation/i
-        );
-        result.quote.volume = extractNum(html, /volume[^:]*:\s*([\d\s]+)/i);
       }
     }
 

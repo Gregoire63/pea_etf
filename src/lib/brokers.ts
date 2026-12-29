@@ -388,10 +388,12 @@ function computeFee(model: FeeModel, amount: number, orderIndexInMonth: number):
       return Math.round(Math.min(Math.max(fee, model.min ?? 0), model.max ?? Infinity) * 100) / 100;
     }
     case "tiered": {
+      const cap = model.capRate ? Math.round(amount * model.capRate * 100) / 100 : Infinity;
       for (const tier of model.tiers) {
-        if (amount <= tier.upTo) return tier.fee;
+        if (amount <= tier.upTo) return Math.min(tier.fee, cap);
       }
-      return model.aboveRate ? Math.round(amount * model.aboveRate * 100) / 100 : model.tiers[model.tiers.length - 1].fee;
+      if (model.aboveRate) return Math.min(Math.round(amount * model.aboveRate * 100) / 100, cap);
+      return model.tiers[model.tiers.length - 1].fee;
     }
     case "first_free_monthly": {
       if (orderIndexInMonth === 0) return 0;

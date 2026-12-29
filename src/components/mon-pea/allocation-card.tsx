@@ -12,22 +12,25 @@ import {
 } from "@/components/ui/table";
 import { useLocalStore } from "@/hooks/use-local-store";
 import type { PeaPosition } from "@/lib/boursobank-export";
-import { DEFAULT_PORTFOLIO } from "@/lib/constants";
+import { PEA_INDICES } from "@/lib/pea-etfs";
 import { fmtSignedAmount, fmtWeight, shortName } from "@/lib/pea-format";
-import { computeAllocation, type PeaTarget } from "@/lib/pea-holdings";
-
-const DEFAULT_TARGET: PeaTarget = Object.fromEntries(
-  DEFAULT_PORTFOLIO.holdings.map((h) => [h.isin, Math.round(h.allocation * 100)]),
-);
-const DEFAULT_NAMES = Object.fromEntries(DEFAULT_PORTFOLIO.holdings.map((h) => [h.isin, h.name]));
+import { computeAllocation, type AllocationRow } from "@/lib/pea-holdings";
+import { DEFAULT_TARGET, TARGET_KEY } from "@/lib/pea-target";
 
 export function AllocationCard({ positions }: { positions: PeaPosition[] }) {
-  const { value: target = DEFAULT_TARGET, save } = useLocalStore("pea_target", DEFAULT_TARGET);
-  const rows = computeAllocation(positions, target, DEFAULT_NAMES);
+  const { value: target = DEFAULT_TARGET, save } = useLocalStore(TARGET_KEY, DEFAULT_TARGET);
+  const rows = computeAllocation(positions, target, PEA_INDICES);
   const targetTotal = rows.reduce((s, r) => s + r.target, 0);
 
+  function setTarget(row: AllocationRow, value: number) {
+    // La cible est portée par un seul ISIN de l'indice
+    const next = { ...target };
+    for (const isin of row.isins) delete next[isin];
+    save({ ...next, [row.isin]: Math.min(100, Math.max(0, value || 0)) });
+  }
+
   return (
-    <Card>
+    <Card id="cible" className="scroll-mt-20">
       <CardHeader>
         <CardTitle>Répartition réelle et cible</CardTitle>
         <p className="text-sm text-muted-foreground">
@@ -70,10 +73,7 @@ export function AllocationCard({ positions }: { positions: PeaPosition[] }) {
                     placeholder="0"
                     aria-label={`Cible en % pour ${shortName(r.name)}`}
                     className="ml-auto h-9 w-16 text-right"
-                    onChange={(e) => {
-                      const value = Math.min(100, Math.max(0, Number(e.target.value) || 0));
-                      save({ ...target, [r.isin]: value });
-                    }}
+                    onChange={(e) => setTarget(r, Number(e.target.value))}
                   />
                 </TableCell>
                 <TableCell className="text-right">{fmtSignedAmount(r.gap)}</TableCell>
