@@ -66,16 +66,20 @@ test("calcule les totaux", () => {
   near(totals.gainRate, 0.1111);
 });
 
-test("compare la répartition à la cible, titres non détenus compris", () => {
+test("compare la répartition à la cible, ETF du même indice regroupés", () => {
+  const etf = (isin: string) => ({ isin, ticker: isin, name: isin, ter: 0.002 });
   const rows = computeAllocation(
     parsePositionsCsv(CSV),
-    { IE0000000001: 90, FR0000000003: 10 },
-    { FR0000000003: "Levier" },
+    { FR0000000004: 90, FR0000000003: 10 },
+    [
+      { label: "Monde", etfs: [etf("FR0000000004"), etf("IE0000000001")] },
+      { label: "Levier", etfs: [etf("FR0000000003")] },
+    ],
   );
-  assert.deepEqual(rows.map((r) => [r.name.slice(0, 6), r.weight, r.target, r.gap]), [
-    ["FONDS ", 80, 90, -900],
-    ["FONDS ", 20, 0, 1800],
-    ["Levier", 0, 10, -900],
+  assert.deepEqual(rows.map((r) => [r.name, r.isin, r.weight, r.target, r.gap]), [
+    ["Monde", "FR0000000004", 80, 90, -900],
+    ["FONDS EMERGENT", "FR0000000002", 20, 0, 1800],
+    ["Levier", "FR0000000003", 0, 10, -900],
   ]);
 });
 

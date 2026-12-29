@@ -2,9 +2,11 @@
 
 import { useMemo, useState } from "react";
 import { AllocationCard } from "@/components/mon-pea/allocation-card";
+import { BuyCard } from "@/components/mon-pea/buy-card";
 import { ChangesCard } from "@/components/mon-pea/changes-card";
 import { DepositsCard } from "@/components/mon-pea/deposits-card";
 import { ImportZone } from "@/components/mon-pea/import-zone";
+import { MarketTiming } from "@/components/mon-pea/market-timing";
 import { PositionChart } from "@/components/mon-pea/position-chart";
 import { PositionsTable } from "@/components/mon-pea/positions-table";
 import { SummaryTiles } from "@/components/mon-pea/summary-tiles";
@@ -66,10 +68,12 @@ function PeaDashboard({ snapshot, previous }: { snapshot: PeaSnapshot; previous?
   return (
     <>
       <SummaryTiles snapshot={snapshot} histories={histories} />
+      <BuyCard positions={positions} exportDate={snapshot.date} />
+      <MarketTiming />
+      <AllocationCard positions={positions} />
       {previous && <ChangesCard before={previous} after={snapshot} />}
       <PositionsTable positions={positions} selectedIsin={selected.isin} onSelect={setSelectedIsin} />
       <PositionChart position={selected} prices={histories[selected.isin]} />
-      <AllocationCard positions={positions} />
       <DepositsCard />
     </>
   );

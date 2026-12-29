@@ -30,6 +30,8 @@ export const fmtSignedAmount = (v: number) => signedWholeEuros.format(v);
 export const fmtSignedRate = (v: number) => signedPercent.format(v);
 /** 12.34 → 12,3 % */
 export const fmtWeight = (v: number) => `${percent.format(v)} %`;
+/** 1 part, 12 parts */
+export const fmtShares = (v: number) => `${quantity.format(v)} part${Math.abs(v) >= 2 ? "s" : ""}`;
 export const fmtQuantity = (v: number) => quantity.format(v);
 /** 29 décembre 2026, 1er janvier 2027 */
 export const fmtDay = (date: string) => day.format(new Date(date)).replace(/^1 /, "1er ");

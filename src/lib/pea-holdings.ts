@@ -1,5 +1,6 @@
 import type { PricePoint } from "../types/etf";
 import type { PeaPosition } from "./boursobank-export";
+import type { PeaIndex } from "./pea-etfs";
 
 /** Contenu du PEA à une date donnée : un export importé. */
 export interface PeaSnapshot {
@@ -73,7 +74,10 @@ export function diffSnapshots(before: PeaSnapshot, after: PeaSnapshot): PeaChang
 export type PeaTarget = Record<string, number>;
 
 export interface AllocationRow {
+  /** ISIN qui porte la cible de la ligne */
   isin: string;
+  /** Tous les ISIN comptés dans la ligne : les ETF d'un même indice vont ensemble */
+  isins: string[];
   name: string;
   amount: number;
   /** Poids réel en % */
@@ -84,25 +88,29 @@ export interface AllocationRow {
   gap: number;
 }
 
+/** Une ligne par indice connu, puis une par titre détenu hors de ces indices. */
 export function computeAllocation(
   positions: PeaPosition[],
   target: PeaTarget,
-  targetNames: Record<string, string>,
+  indices: PeaIndex[],
 ): AllocationRow[] {
   const total = positions.reduce((s, p) => s + p.amount, 0);
-  const held = new Map(positions.map((p) => [p.isin, p]));
-  const isins = new Set([
-    ...held.keys(),
-    ...Object.keys(target).filter((isin) => target[isin] > 0),
-  ]);
+  const groups = indices.map((g) => ({ name: g.label, isins: g.etfs.map((e) => e.isin) }));
+  const grouped = new Set(groups.flatMap((g) => g.isins));
+  const others = positions
+    .filter((p) => !grouped.has(p.isin))
+    .map((p) => ({ name: p.name, isins: [p.isin] }));
 
-  return [...isins]
-    .map((isin) => {
-      const amount = held.get(isin)?.amount ?? 0;
-      const targetWeight = target[isin] ?? 0;
+  return [...groups, ...others]
+    .map(({ name, isins }) => {
+      const amount = positions
+        .filter((p) => isins.includes(p.isin))
+        .reduce((s, p) => s + p.amount, 0);
+      const targetWeight = isins.reduce((s, isin) => s + (target[isin] ?? 0), 0);
       return {
-        isin,
-        name: held.get(isin)?.name ?? targetNames[isin] ?? isin,
+        isin: isins[0],
+        isins,
+        name,
         amount,
         weight: total > 0 ? (amount / total) * 100 : 0,
         target: targetWeight,
