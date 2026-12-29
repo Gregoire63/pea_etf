@@ -30,6 +30,8 @@ test("ignore le cours d'un autre titre", () => {
   assert.equal(applyLiveQuotes(held, { A: { ...quote(11, 10), isin: "Z" } })[0], held[0]);
   assert.equal(applyLiveQuotes(held, { A: quote(30, 10) })[0], held[0]);
   assert.equal(computeDayMove(held, { A: quote(30, 10), B: null }), null);
+  // Parts divisées par 10 : le relevé compte encore les anciennes
+  assert.equal(applyLiveQuotes(held, { A: quote(1.01, 1) })[0], held[0]);
 });
 
 test("variation du jour : titres échangés pendant la dernière séance seulement", () => {

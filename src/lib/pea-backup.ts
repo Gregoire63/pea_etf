@@ -7,6 +7,7 @@ const KEYS = [
   "pea_target",
   "pea_target_etfs",
   "pea_plan",
+  "pea_before_purchase",
   "pea_budget",
   "pea_deposits",
   "pea_user_profile",

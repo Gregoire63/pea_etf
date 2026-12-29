@@ -8,7 +8,8 @@ const AFTER_CLOSE_MS = 15 * 60 * 1000;
 
 /**
  * Compteur qui avance toutes les `everyMs` pendant la séance, app affichée à l'écran.
- * Au retour dans l'app, il avance aussitôt si le délai est passé.
+ * Au retour dans l'app, il avance aussitôt si le délai est passé, une dernière fois si la
+ * Bourse a fermé entre-temps.
  */
 export function useRefresh(everyMs: number): number {
   const [tick, setTick] = useState(0);
@@ -18,7 +19,7 @@ export function useRefresh(everyMs: number): number {
     const refresh = () => {
       const now = Date.now();
       if (document.visibilityState !== "visible" || now - last < everyMs) return;
-      if (!isMarketOpen(new Date(now)) && !isMarketOpen(new Date(now - AFTER_CLOSE_MS))) return;
+      if (!isMarketOpen(new Date(now)) && !isMarketOpen(new Date(last - AFTER_CLOSE_MS))) return;
       last = now;
       setTick((n) => n + 1);
     };

@@ -11,7 +11,7 @@ import { useLocalStore } from "@/hooks/use-local-store";
 import { usePlan } from "@/hooks/use-plan";
 import { MarketTiming } from "@/components/mon-pea/market-timing";
 import { OrderSteps } from "@/components/mon-pea/order-steps";
-import { RecordOrder } from "@/components/mon-pea/record-order";
+import { RecordOrder, type ShownOrder } from "@/components/mon-pea/record-order";
 import { WhenToBuy } from "@/components/mon-pea/when-to-buy";
 import type { PeaPosition } from "@/lib/boursobank-export";
 import { estimateTradeFee, getBrokerById, getEffectiveMinOrder } from "@/lib/brokers";
@@ -35,16 +35,21 @@ import {
   type Purchase,
 } from "@/lib/pea-holdings";
 import {
-  completeMonth,
+  changeAmount,
+  firstMissedMonth,
   isMonthDone,
+  isUnsettledOrder,
+  missedMonths,
   planBudget,
   purchaseTotal,
   purchasesOfMonth,
+  startFromMonth,
   type PeaPlan,
 } from "@/lib/pea-plan";
 import {
   DEFAULT_TARGET,
   NO_TARGET_ETFS,
+  SHOWN_ORDER_KEY,
   TARGET_ETFS_KEY,
   TARGET_KEY,
   indicesWith,
@@ -112,22 +117,25 @@ export function BuyCard({
   exportDate,
   onRecord,
   onRetry,
-  onUndo,
+  undo,
+  onClose,
 }: {
   positions: PeaPosition[];
   market: MarketState | null;
   /** Absente si aucun export n'est importé : le PEA est alors supposé vide */
   exportDate?: string;
-  /** Ajoute les achats aux positions. `left` : somme non dépensée. Absent pendant le chargement des cours. */
-  onRecord?: (purchases: Purchase[], left: number) => void;
+  /** Ajoute aux positions des achats faits le `on`. `extra` : versement en plus. Absent pendant le chargement des cours. */
+  onRecord?: (purchases: Purchase[], on: Date, extra: number) => void;
   /** Recharge les cours, présent si l'un d'eux n'a pas répondu */
   onRetry?: () => void;
-  /** Annule l'achat qui vient d'être noté */
-  onUndo?: () => void;
+  undo?: Undo;
+  /** Solde le mois sans achat noté */
+  onClose?: () => void;
 }) {
   const { plan, save: savePlan } = usePlan();
   const { value: saved, save: saveTarget } = useLocalStore<PeaTarget | null>(TARGET_KEY, null);
   const { value: extras = NO_TARGET_ETFS } = useLocalStore(TARGET_ETFS_KEY, NO_TARGET_ETFS);
+  const { value: shown } = useLocalStore<ShownOrder | null>(SHOWN_ORDER_KEY, null);
   /** Versement en plus dans un mois déjà fait. null : pas demandé. */
   const [extra, setExtra] = useState<number | null>(null);
   const indices = useMemo(() => indicesWith(extras), [extras]);
@@ -143,17 +151,20 @@ export function BuyCard({
 
   const now = new Date();
   const done = isMonthDone(plan, now);
-  const amount = extra ?? plan.amount;
-  const budget = planBudget({ ...plan, amount });
+  const missed = missedMonths(plan, now);
+  const budget = planBudget(plan, now, extra ?? 0);
+  // Rien d'autre à l'écran avant la réponse : on risquerait d'acheter deux fois
+  const unsettled =
+    !done && !!shown && shown.exportDate === exportDate && isUnsettledOrder(shown.at, plan.done, now);
 
   if (done && extra === null) {
     return (
       <MonthDone
         plan={plan}
         now={now}
-        onUndo={onUndo}
+        undo={undo}
         onMore={() => setExtra(0)}
-        onReopen={() => savePlan({ ...plan, done: undefined })}
+        onReopen={() => savePlan(startFromMonth(plan, now))}
       />
     );
   }
@@ -172,28 +183,46 @@ export function BuyCard({
             votre export : l&apos;app ne peut pas en tenir compte sans lui.
           </p>
         )}
-        <label className="flex flex-wrap items-center gap-2 text-sm">
-          {done ? "Versement en plus" : "Versement par mois"}
-          <Input
-            type="number"
-            inputMode="numeric"
-            min={0}
-            value={amount || ""}
-            placeholder="0"
-            className="h-11 w-28 text-right sm:h-9"
-            onChange={(e) => {
-              const value = Math.max(0, Number(e.target.value) || 0);
-              if (done) setExtra(value);
-              else savePlan({ ...plan, amount: value });
-            }}
-          />
-          €
-          {budget > 0 && plan.left > 0 && (
-            <span className="text-muted-foreground">
-              et {fmtPrice(plan.left)} restants, soit {fmtPrice(budget)}
-            </span>
-          )}
-        </label>
+        {!unsettled && (
+          <label className="flex flex-wrap items-center gap-2 text-sm">
+            {done ? "Versement en plus" : "Versement par mois"}
+            <Input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={(done ? extra : plan.amount) || ""}
+              placeholder="0"
+              className="h-11 w-28 text-right sm:h-9"
+              onChange={(e) => {
+                const value = Math.max(0, Number(e.target.value) || 0);
+                if (done) setExtra(value);
+                else savePlan(changeAmount(plan, value, now));
+              }}
+            />
+            €
+            {plan.left > 0 && (
+              <span className="text-muted-foreground">
+                et {fmtPrice(plan.left)} restants{missed === 0 && `, soit ${fmtPrice(budget)}`}
+              </span>
+            )}
+          </label>
+        )}
+        {!unsettled && missed > 0 && plan.amount > 0 && (
+          <p className="text-sm">
+            Aucun achat noté {missed === 1 ? "en" : "depuis"} {fmtMonth(firstMissedMonth(plan, now))} :{" "}
+            {fmtPrice(missed * plan.amount)} de plus à investir, soit {fmtPrice(budget)}.{" "}
+            <button
+              type="button"
+              className="cursor-pointer py-3 underline underline-offset-4"
+              onClick={() => {
+                if (!window.confirm(`Ne plus compter ces ${fmtPrice(missed * plan.amount)} ?`)) return;
+                savePlan(startFromMonth(plan, now));
+              }}
+            >
+              Déjà investis, ne pas les compter
+            </button>
+          </p>
+        )}
 
         {!saved ? (
           <div className="space-y-3 rounded-lg border bg-muted/30 p-4 text-sm">
@@ -231,11 +260,13 @@ export function BuyCard({
             indices={indices}
             quotes={quotes}
             exportDate={exportDate}
+            settled={plan.done}
+            unsettled={unsettled}
             onRecord={
               onRecord &&
-              ((purchases, left) => {
+              ((purchases, on) => {
                 setExtra(null);
-                onRecord(purchases, left);
+                onRecord(purchases, on, extra ?? 0);
               })
             }
             onRetry={onRetry}
@@ -247,14 +278,15 @@ export function BuyCard({
             Fermer
           </Button>
         ) : (
-          exportDate &&
+          onClose &&
+          !unsettled &&
           budget > 0 && (
             <p className="text-sm text-muted-foreground">
               Achat déjà compris dans vos positions ?{" "}
               <button
                 type="button"
                 className="cursor-pointer py-3 underline underline-offset-4"
-                onClick={() => savePlan(completeMonth(plan, [], 0, new Date()))}
+                onClick={onClose}
               >
                 Marquer {fmtMonth(now)} comme fait
               </button>
@@ -274,16 +306,23 @@ export function BuyCard({
   );
 }
 
+/** Retour à l'état d'avant la dernière action */
+export interface Undo {
+  /** L'action était un achat noté, pas un mois marqué comme fait */
+  purchase: boolean;
+  run: () => void;
+}
+
 function MonthDone({
   plan,
   now,
-  onUndo,
+  undo,
   onMore,
   onReopen,
 }: {
   plan: PeaPlan;
   now: Date;
-  onUndo?: () => void;
+  undo?: Undo;
   onMore: () => void;
   onReopen: () => void;
 }) {
@@ -300,26 +339,28 @@ function MonthDone({
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         {purchases.length > 0 && (
-          <ul role="status" className="space-y-1">
-            {purchases.map((p) => (
-              <li key={`${p.date}${p.isin}`} className="flex justify-between gap-4">
-                <span>
-                  {fmtShares(p.quantity)}, {titleName(p)}
-                </span>
-                <span className="shrink-0 tabular-nums">{fmtPrice(purchaseTotal([p]))}</span>
-              </li>
-            ))}
-          </ul>
+          <div role="status">
+            <ul className="space-y-1">
+              {purchases.map((p, i) => (
+                <li key={i} className="flex justify-between gap-4">
+                  <span>
+                    {fmtShares(p.quantity)}, {titleName(p)}
+                  </span>
+                  <span className="shrink-0 tabular-nums">{fmtPrice(purchaseTotal([p]))}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         <p>
           Prochain achat en {fmtMonth(next)}, dès que votre versement est sur le PEA
-          {plan.amount > 0 && ` : ${fmtPrice(planBudget(plan))}`}
+          {plan.amount > 0 && ` : ${fmtPrice(planBudget(plan, next))}`}
           {plan.left > 0 && `, avec les ${fmtPrice(plan.left)} restants`}.
         </p>
         <div className="flex flex-wrap gap-2">
-          {onUndo ? (
-            <Button variant="outline" className="h-11 sm:h-9" onClick={onUndo}>
-              Annuler cet achat
+          {undo ? (
+            <Button variant="outline" className="h-11 sm:h-9" onClick={undo.run}>
+              {undo.purchase ? "Annuler le dernier achat" : "Revenir au calcul"}
             </Button>
           ) : (
             purchases.length === 0 && (
@@ -345,6 +386,8 @@ function Orders({
   indices,
   quotes,
   exportDate,
+  settled,
+  unsettled,
   onRecord,
   onRetry,
 }: {
@@ -355,7 +398,11 @@ function Orders({
   indices: PeaIndex[];
   quotes: BoursoQuotes;
   exportDate?: string;
-  onRecord?: (purchases: Purchase[], left: number) => void;
+  /** Dernier mois soldé : AAAA-MM */
+  settled?: string;
+  /** Un ordre d'un mois passé attend une réponse : seule la question s'affiche */
+  unsettled: boolean;
+  onRecord?: (purchases: Purchase[], on: Date) => void;
   onRetry?: () => void;
 }) {
   if (indices.some((g) => g.etfs.some((e) => quotes[e.ticker] === undefined))) {
@@ -375,7 +422,7 @@ function Orders({
 
   return (
     <div className="space-y-3">
-      {orders.length > 0 ? (
+      {unsettled ? null : orders.length > 0 ? (
         <>
           <ul className="divide-y rounded-lg border">
             {orders.map((o) => (
@@ -418,6 +465,7 @@ function Orders({
           free: etf.free,
         }))}
         budget={budget}
+        settled={settled}
         exportDate={exportDate}
         onRecord={onRecord}
         onRetry={onRetry}

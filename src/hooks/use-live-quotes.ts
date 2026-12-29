@@ -12,11 +12,10 @@ const EVERY_MS = 60 * 1000;
  */
 export function useLiveQuotes(tickers: Record<string, string>): {
   quotes: LiveQuotes;
-  /** La dernière lecture a échoué : les cours affichés datent de la précédente */
+  /** Un cours n'a pas pu être relu : l'app garde sa valeur précédente */
   failed: boolean;
 } {
-  const [quotes, setQuotes] = useState<LiveQuotes>({});
-  const [failed, setFailed] = useState(false);
+  const [live, setLive] = useState<{ quotes: LiveQuotes; failed: boolean }>({ quotes: {}, failed: false });
   const tick = useRefresh(EVERY_MS);
 
   useEffect(() => {
@@ -31,18 +30,17 @@ export function useLiveQuotes(tickers: Record<string, string>): {
         return res.json();
       })
       .then((found: Record<string, LiveQuote | null>) => {
-        setFailed(!isins.some((isin) => found[tickers[isin]]));
-        setQuotes((previous) =>
-          Object.fromEntries(
-            isins.map((isin) => [isin, found[tickers[isin]] ?? previous[isin] ?? null]),
-          ),
-        );
+        const read = (isin: string) => found[tickers[isin]] ?? null;
+        setLive(({ quotes }) => ({
+          quotes: Object.fromEntries(isins.map((isin) => [isin, read(isin) ?? quotes[isin] ?? null])),
+          failed: !isins.some(read) || isins.some((isin) => quotes[isin] && !read(isin)),
+        }));
       })
       .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
+        if (!controller.signal.aborted) setLive(({ quotes }) => ({ quotes, failed: true }));
       });
     return () => controller.abort();
   }, [tickers, tick]);
 
-  return { quotes, failed };
+  return live;
 }

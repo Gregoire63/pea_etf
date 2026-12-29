@@ -29,7 +29,9 @@ export function PeaValue({
 }) {
   const totals = computeTotals(positions);
   const today = move?.day === parisDay(new Date());
-  const live = today && isMarketOpen() && !liveFailed;
+  const open = isMarketOpen();
+  const live = today && open && !liveFailed;
+  const status = liveFailed ? "Direct interrompu" : open ? "Pas encore d'échange" : "Bourse fermée";
   const without = move ? positions.filter((p) => !(p.isin in move.rates)) : [];
 
   return (
@@ -57,7 +59,7 @@ export function PeaValue({
         {live
           ? `En direct, dernier échange à ${fmtClock(move.time)}`
           : move
-            ? `${liveFailed ? "Direct interrompu" : "Bourse fermée"}, cours ${today ? "d'aujourd'hui" : `du ${fmtDay(move.day)}`} à ${fmtClock(move.time)}`
+            ? `${status}, cours ${today ? "d'aujourd'hui" : `du ${fmtDay(move.day)}`} à ${fmtClock(move.time)}`
             : `Cours du ${fmtDay(date)}`}
       </p>
       {without.length > 0 && (

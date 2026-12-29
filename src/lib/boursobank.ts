@@ -99,13 +99,31 @@ function extractNum(html: string, pattern: RegExp): number | undefined {
 
 const extractIsin = (html: string) => html.match(/"fv_code_isin":"([A-Z0-9]{12})_/)?.[1];
 
+/** Symbole Euronext Paris, avec ou sans suffixe de place : CW8, CW8.PA */
+export const isTicker = (ticker: string) => /^[A-Z0-9]{2,6}(\.[A-Z]{1,3})?$/i.test(ticker);
+
+/** Bien au-dessus d'un usage normal (une douzaine de fiches par ouverture) */
+const MAX_READS_PER_MINUTE = 60;
+let reads = { minute: 0, count: 0 };
+
+/**
+ * À demander avant de lire une fiche pour une route publique : sans plafond, une boucle
+ * d'appels ferait bloquer le serveur par Boursorama, et plus personne n'aurait de cours.
+ */
+export function mayReadPage(): boolean {
+  const minute = Math.floor(Date.now() / 60_000);
+  if (reads.minute !== minute) reads = { minute, count: 0 };
+  return ++reads.count <= MAX_READS_PER_MINUTE;
+}
+
 const LIVE_MS = 45 * 1000;
 const liveQuotes = new Map<string, { at: number; quote: Promise<LiveQuote | null> }>();
 
-/** Cours Euronext en temps réel, lu au plus toutes les 45 s par titre. null : fiche illisible. */
+/** Cours Euronext en temps réel, lu au plus toutes les 45 s par titre. null : fiche illisible ou trop de lectures. */
 export function getLiveQuote(ticker: string): Promise<LiveQuote | null> {
   const known = liveQuotes.get(ticker);
   if (known && Date.now() - known.at < LIVE_MS) return known.quote;
+  if (!mayReadPage()) return known?.quote ?? Promise.resolve(null);
 
   const quote = readLiveQuote(ticker).catch((error) => {
     console.warn(`[Boursobank] Cours en direct de ${ticker} :`, error);

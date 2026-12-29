@@ -6,6 +6,7 @@ test("rend lisibles les noms en majuscules de l'export", () => {
   assert.equal(shortName("PEA PROFILE DYNAMIQUE C"), "PEA Profile Dynamique C");
   assert.equal(shortName("AMUNDI MSCI WORLD UCITS ETF EUR (ACC)"), "Amundi MSCI World");
   assert.equal(shortName("Monde (MSCI World)"), "Monde (MSCI World)");
+  assert.equal(shortName("IE000ABCDEF7"), "IE000ABCDEF7");
   assert.equal(titleName({ isin: "FR0011550193", name: "BNP" }), "BNP Paribas Easy Stoxx Europe 600");
 });
 

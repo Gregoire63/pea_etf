@@ -45,7 +45,6 @@ export const fmtDayRate = (v: number) => signedDayPercent.format(v);
 export const fmtWeight = (v: number) => `${percent.format(v)}\u00a0%`;
 /** 1 part, 12 parts */
 export const fmtShares = (v: number) => `${quantity.format(v)} part${Math.abs(v) >= 2 ? "s" : ""}`;
-export const fmtQuantity = (v: number) => quantity.format(v);
 /** 29 décembre 2026, 1er janvier 2027 */
 export const fmtDay = (date: string) => day.format(localDate(date)).replace(/^1 /, "1er ");
 
@@ -81,7 +80,7 @@ const ACRONYMS = new Set(["MSCI", "ESG"]);
 /** PEA PROFILE DYNAMIQUE → PEA Profile Dynamique. L'export écrit tout en majuscules. */
 function readableCase(name: string): string {
   if (name !== name.toUpperCase()) return name;
-  return name.replace(/\p{L}{4,}/gu, (word) =>
+  return name.replace(/(?<![\p{L}\d])\p{L}{4,}(?![\p{L}\d])/gu, (word) =>
     ACRONYMS.has(word) ? word : word[0] + word.slice(1).toLowerCase(),
   );
 }

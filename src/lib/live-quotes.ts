@@ -12,19 +12,23 @@ export interface LiveQuote {
 /** Cours en direct par ISIN. null : aucun pour ce titre. */
 export type LiveQuotes = Record<string, LiveQuote | null>;
 
-/** Un ETF ne varie pas autant en une séance : au-delà, le cours lu est celui d'un autre titre. */
+/**
+ * Un ETF ne varie pas autant en une séance : au-delà, le cours lu est celui d'un autre titre,
+ * ou les parts ont été divisées depuis le relevé.
+ */
 const MAX_DAY_MOVE = 0.25;
 
-function usable(isin: string, quotes: LiveQuotes): LiveQuote | null {
+function usable({ isin, lastPrice }: PeaPosition, quotes: LiveQuotes): LiveQuote | null {
   const quote = quotes[isin];
   if (!quote || (quote.isin && quote.isin !== isin)) return null;
-  return Math.abs(quote.price / quote.previousClose - 1) <= MAX_DAY_MOVE ? quote : null;
+  const near = (reference: number) => Math.abs(quote.price / reference - 1) <= MAX_DAY_MOVE;
+  return near(quote.previousClose) && near(lastPrice) ? quote : null;
 }
 
 /** Positions au cours en direct. Un titre sans cours en direct garde sa dernière valeur connue. */
 export function applyLiveQuotes(positions: PeaPosition[], quotes: LiveQuotes): PeaPosition[] {
   return positions.map((p) => {
-    const quote = usable(p.isin, quotes);
+    const quote = usable(p, quotes);
     if (!quote) return p;
     const amount = p.amount * (quote.price / p.lastPrice);
     return { ...p, lastPrice: quote.price, amount, gain: amount - positionCost(p) };
@@ -52,7 +56,7 @@ export function computeDayMove(
   boughtToday: { isin: string; quantity: number; price: number; date: string }[] = [],
 ): DayMove | null {
   const quoted = positions.flatMap((p) => {
-    const quote = usable(p.isin, quotes);
+    const quote = usable(p, quotes);
     return quote ? [{ p, quote }] : [];
   });
   if (quoted.length === 0) return null;
