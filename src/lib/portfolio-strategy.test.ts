@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { BrokerId } from "@/types/broker";
 import type { EtfRankedEntry } from "@/types/etf";
 import { computePortfolioStrategy, type RiskProfile } from "./portfolio-strategy.ts";
 
@@ -53,7 +54,7 @@ test("n'utilise pas un fonds d'un seul pays, d'une seule région ou de petites v
     fund("France", "France", "CAC 40", 99),
     fund("Inde", "Asia", "MSCI India", 99),
     fund("Brésil", "Emerging", "MSCI Brazil", 99),
-    // Leur indice, déduit du nom, est celui du fonds large
+    // Même si leur indice était celui du fonds large
     fund("Amerique Latine (MSCI Emerging Latin America)", "Emerging", "MSCI Emerging Markets", 99),
     fund("Asie Émergente (MSCI Emerging Asia)", "Emerging", "MSCI Emerging Markets", 99),
     fund("MSCI EMU Small Cap", "Eurozone", "MSCI EMU", 99),
@@ -116,5 +117,28 @@ test("sans données, le fonds Europe de secours n'est pas annoncé sans risque d
     const etz = strategy(profile, undefined).etfs.find((e) => e.isin === "FR0011550193");
     assert.match(etz?.shortName ?? "", /^BNP Paribas/);
     assert.doesNotMatch(etz?.reason ?? "", /risque de change/);
+  }
+});
+
+test("le rendement affiché suit l'historique long, pas la dernière bonne ou mauvaise année", () => {
+  const range = (etfs: EtfRankedEntry[] | undefined, profile: RiskProfile, brokerId?: BrokerId, amount = 1000) => {
+    const { expectedReturnMin, expectedReturnMax } = computePortfolioStrategy(
+      { birthYear: new Date().getFullYear() - 40, currentPeaCapital: 0, monthlyInvestment: amount, retirementAge: 64 },
+      profile, etfs, brokerId,
+    );
+    return [expectedReturnMin, expectedReturnMax];
+  };
+  const after = (rate: number) => BASE.map((e) => ({ ...e, return1y: rate, return3y: rate, return5y: rate }));
+  for (const profile of PROFILES) {
+    for (const etfs of [undefined, BASE, after(0.4), after(-0.3)])
+      // Chez un courtier cher, les frais d'un ordre ne sont pas perdus de nouveau chaque année
+      for (const [brokerId, amount] of [[undefined, 1000], ["hello-bank", 100], ["boursobank", 500]] as const) {
+        const [min, max] = range(etfs, profile, brokerId, amount);
+        assert.ok(min < max, `${profile} : ${min} à ${max}`);
+        assert.ok(min >= 0.05 && max <= 0.09, `${profile} : ${min} à ${max}`);
+      }
+    // Un point de frais en plus, un point de rendement en moins
+    const costly = range(BASE.map((e) => ({ ...e, ter: e.ter + 0.01 })), profile);
+    range(BASE, profile).forEach((rate, i) => assert.ok(Math.abs(rate - 0.01 - costly[i]) < 1e-9, profile));
   }
 });

@@ -823,15 +823,40 @@ function nonWorldRegion(name: string): "Europe" | "Eurozone" | "Japan" | null {
   return null;
 }
 
+/** Fonds dont le gérant choisit les titres : ils ne suivent aucun indice. */
+const ACTIVE_FUND = /\bActive\b|^Indépendance AM\b|^Exane\b/i;
+
+/**
+ * De la marque de l'indice à ce qui décrit la part du fonds. « Scored » et « Screened » s'arrêtent là aussi :
+ * l'indice d'origine, à quelques exclusions près.
+ */
+const NAMED_INDEX =
+  /\b(?:MSCI|(?:EURO\s+)?STOXX|S&P|FTSE|MIB|CAC|(?:Lev|M)?DAX|Bloomberg|WisdomTree|Shiller|Trading\s+Central)\b.*?(?=\s*(?:[[()]|\s-|\b(?:UCITS|ETF|Swap|PEA|Scored|Screened|Daily|II|NR|TR)\b|$))/i;
+
+const sameText = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Indice écrit dans le nom du fonds : « MSCI Emerging Latin America », « MSCI EMU Small Cap ». */
+function namedIndex(name: string, known?: string): string | undefined {
+  const named = name
+    .replace(/\(R\)/gi, "")
+    .match(NAMED_INDEX)?.[0]
+    .replace(/\s+/g, " ")
+    .replace(/All Country World/i, "ACWI")
+    .replace(/(?:euro )?stoxx/i, (brand) => brand.toUpperCase());
+  // « MSCI Emerging » est l'abrégé de « MSCI Emerging Markets »
+  return named && known && sameText(known).startsWith(sameText(named)) ? known : named;
+}
+
 export function detectCategory(
   name: string,
 ): { category: EtfCategory; index: string } {
   const broad = INDEX_PATTERNS.find(({ pattern }) => pattern.test(name));
+  const named = namedIndex(name, broad?.index);
 
   // Du plus précis au plus large : l'indice suivi ne dit rien du levier,
   // du secteur ou du produit structuré.
   if (/\bLeveraged\b|\bInverse\b|\(-?\dx\)/i.test(name)) {
-    return { category: "Leveraged", index: broad?.index ?? name };
+    return { category: "Leveraged", index: named ?? broad?.index ?? name };
   }
   if (/\bAutocall\b/i.test(name)) {
     return { category: "Other", index: name };
@@ -841,16 +866,17 @@ export function detectCategory(
     return { category: "Sector", index: `${sectorRegion(name)} ${sector.sector}` };
   }
 
+  const index = ACTIVE_FUND.test(name) ? "Aucun (gestion active)" : named;
   if (broad) {
     const region = broad.category === "World" ? nonWorldRegion(name) : null;
     return region
-      ? { category: region, index: broad.index.replace(/^MSCI (?:World )?/, `${region} `) }
-      : { category: broad.category, index: broad.index };
+      ? { category: region, index: index ?? broad.index.replace(/^MSCI (?:World )?/, `${region} `) }
+      : { category: broad.category, index: index ?? broad.index };
   }
   // Aucun pattern reconnu → catégorie générique.
   // Permet d'inclure automatiquement tout futur ETF PEA
   // sans avoir besoin d'ajouter un pattern.
-  return { category: "Other", index: name };
+  return { category: "Other", index: index ?? name };
 }
 
 /**

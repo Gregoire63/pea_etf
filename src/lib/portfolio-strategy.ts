@@ -440,11 +440,7 @@ function generateReason(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Calcul du rendement attendu pondéré avec ajustement volatilité
-//
-// Formule : rendement_composé_réel ≈ rendement_arithmétique - (volatilité² / 2)
-// Cela corrige le "volatility drag" qui fait que le rendement réel composé
-// est toujours inférieur au rendement arithmétique moyen.
+// Frais de courtage et rendement attendu
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -484,54 +480,23 @@ function estimateAnnualTxCostRate(
   }
 }
 
-function computeWeightedReturn(
+/**
+ * Rendement annuel attendu à long terme, frais des fonds déduits, à un point près.
+ * Il part de l'historique long de chaque zone : une bonne année récente ne dit rien
+ * des vingt suivantes. Les frais de courtage sont comptés dans la projection.
+ */
+function longTermReturn(
   etfs: Array<{ etf: EtfRankedEntry; weight: number }>,
-  monthlyInvestment?: number,
-  brokerId?: string,
 ): { min: number; max: number } {
-  let weightedReturn = 0;
-  let weightedTer = 0;
-  let weightedVolDrag = 0;
-  let weightedTxCost = 0;
-  let totalWeight = 0;
+  const total = etfs.reduce((sum, { weight }) => sum + weight, 0);
+  if (total === 0) return { min: 0.06, max: 0.08 };
 
-  for (const { etf, weight } of etfs) {
-    const w = weight / 100;
-    const perf = etf.return5y ?? etf.return3y ?? etf.return1y ?? (CATEGORY_HISTORICAL_RETURNS[etf.category] ?? 0.07);
-    const vol = etf.volatility1y ?? (CATEGORY_HISTORICAL_VOL[etf.category] ?? 0.15);
-    weightedReturn += perf * w;
-    weightedTer += etf.ter * w;
-    // Volatility drag : vol²/2, plafonné à la moitié du rendement
-    weightedVolDrag += Math.min((vol * vol) / 2, Math.abs(perf) * 0.5) * w;
-
-    // Frais de transaction annuels estimés (si courtier sélectionné)
-    if (monthlyInvestment && brokerId) {
-      const monthlyAmount = monthlyInvestment * w;
-      // Capital estimé après 1 an (approximation simple)
-      const capitalEstimate = monthlyAmount * 12;
-      weightedTxCost += estimateAnnualTxCostRate(
-        monthlyAmount, brokerId, etf.issuer, capitalEstimate,
-      ) * w;
-    }
-
-    totalWeight += w;
-  }
-
-  if (totalWeight === 0) return { min: 0.06, max: 0.08 };
-
-  // Rendement net = rendement brut - TER - frais de transaction - volatility drag
-  const netReturn = weightedReturn - weightedTer - weightedTxCost;
-  // Le rendement réel composé est encore réduit par le volatility drag
-  const compoundReturn = netReturn - weightedVolDrag;
-
-  // Fourchette : le min est le rendement composé (réaliste), le max est le rendement net (optimiste)
-  const min = Math.max(0.03, compoundReturn);
-  const max = Math.min(0.15, netReturn + 0.01);
-
-  return {
-    min: Math.round(min * 1000) / 1000,
-    max: Math.round(max * 1000) / 1000,
-  };
+  const net = etfs.reduce(
+    (sum, { etf, weight }) =>
+      sum + ((CATEGORY_HISTORICAL_RETURNS[etf.category] ?? 0.07) - etf.ter) * (weight / total),
+    0,
+  );
+  return { min: net - 0.01, max: net + 0.01 };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -613,8 +578,7 @@ const BROAD_EUROZONE_INDICES = ["msci emu", "euro stoxx"];
 const CYCLICAL_SECTOR_INDICES = ["bank", "technolog", "energy", "real estate", "immob", "luxu", "robot", "ai"];
 // Slot émergents : tous les pays émergents, pas un seul (Brésil, Afrique du Sud…)
 const BROAD_EMERGING_INDICES = ["emerging markets"];
-// Petites valeurs ou une seule région, tous slots : l'indice déduit du nom (euronext.ts)
-// ne le dit pas toujours, « MSCI Emerging Latin America » y devient « MSCI Emerging Markets »
+// Petites valeurs ou une seule région, tous slots : « MSCI EMU Small Cap » contient « msci emu »
 const NARROW_FUND = /\b(?:small|mid|ex|latin\w*|asi[ae]|emea)\b/i;
 
 // Textes communs aux profils : vrais pour tout fonds que le slot peut choisir
@@ -976,7 +940,7 @@ function buildDynamicStrategy(
     return b.weight - a.weight;
   });
 
-  const { min, max } = computeWeightedReturn(returnInputs, monthlyInvestment, brokerId);
+  const { min, max } = longTermReturn(returnInputs);
 
   return { etfs: strategyEtfs, expectedReturnMin: min, expectedReturnMax: max };
 }
@@ -1004,7 +968,7 @@ function buildStaticStrategy(
           { ...E.PTPXE, weight: 10, role: "Satellite",  reason: "Japon : 4e économie mondiale, faible corrélation avec US/Europe (~0.50). Réformes de gouvernance en cours." },
           { ...E.HLT,   weight: 5,  role: "Satellite",  reason: "Secteur santé européen : défensif, résiste aux récessions, décorrélé de la tech." },
         ];
-    return { etfs, expectedReturnMin: 0.06, expectedReturnMax: 0.09 };
+    return { etfs, expectedReturnMin: 0.06, expectedReturnMax: 0.08 };
   }
 
   if (riskProfile === "équilibré") {
@@ -1017,7 +981,7 @@ function buildStaticStrategy(
           { ...E.CD5,   weight: 10, role: "Satellite",  reason: "Ancrage zone euro, champions européens, dividendes en cash (DIST) pour complément de revenus." },
           { ...E.HLT,   weight: 5,  role: "Satellite",  reason: "Protection sectorielle : santé résiste aux récessions, amortisseur de crise." },
         ];
-    return { etfs, expectedReturnMin: 0.05, expectedReturnMax: 0.08 };
+    return { etfs, expectedReturnMin: 0.06, expectedReturnMax: 0.08 };
   }
 
   // Défensif
@@ -1033,7 +997,7 @@ function buildStaticStrategy(
         { ...E.HLT,   weight: 10, role: "Satellite",  reason: "Secteur santé : amortisseur de crises, performance stable même en récession. Réduit le max drawdown." },
         { ...E.PAEEM, weight: 10, role: "Satellite",  reason: "10% d'émergents protège contre l'inflation et capte la croissance mondiale." },
       ];
-  return { etfs, expectedReturnMin: 0.04, expectedReturnMax: 0.06 };
+  return { etfs, expectedReturnMin: 0.06, expectedReturnMax: 0.08 };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1106,8 +1070,7 @@ function generateRationale(
     return (
       `Avec ${timeHorizon} ans d'horizon, vous pouvez absorber la volatilité court terme ` +
       `et profiter pleinement des intérêts composés. La diversification géographique ` +
-      `maximise les chances de capter la croissance mondiale. ` +
-      `Les rendements affichés tiennent compte du volatility drag et des frais.` +
+      `maximise les chances de capter la croissance mondiale.` +
       accDistNote + diversNote + brokerNote + dynamicNote
     );
   }

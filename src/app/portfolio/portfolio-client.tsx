@@ -264,14 +264,12 @@ const RISK_CONFIG: Record<
     bgColor: string;
     borderColor: string;
     Icon: React.ElementType;
-    returnMin: number;
-    returnMax: number;
     desc: string;
   }
 > = {
-  agressif:  { label: "Agressif",  color: "text-emerald-700", bgColor: "bg-emerald-50",  borderColor: "border-emerald-300", Icon: Flame,       returnMin: 8, returnMax: 10, desc: "Long horizon, croissance maximale"  },
-  équilibré: { label: "Équilibré", color: "text-blue-700",    bgColor: "bg-blue-50",     borderColor: "border-blue-300",    Icon: TrendingUp,  returnMin: 7, returnMax: 8,  desc: "Équilibre performance / risque"    },
-  défensif:  { label: "Défensif",  color: "text-amber-700",   bgColor: "bg-amber-50",    borderColor: "border-amber-300",   Icon: ShieldCheck, returnMin: 5, returnMax: 6,  desc: "Préservation du capital"           },
+  agressif:  { label: "Agressif",  color: "text-emerald-700", bgColor: "bg-emerald-50",  borderColor: "border-emerald-300", Icon: Flame,       desc: "Long horizon, plus d'émergents"      },
+  équilibré: { label: "Équilibré", color: "text-blue-700",    bgColor: "bg-blue-50",     borderColor: "border-blue-300",    Icon: TrendingUp,  desc: "Équilibre performance / risque"    },
+  défensif:  { label: "Défensif",  color: "text-amber-700",   bgColor: "bg-amber-50",    borderColor: "border-amber-300",   Icon: ShieldCheck, desc: "Une partie des dividendes versée"  },
 };
 
 const ROLE_COLORS = {
@@ -329,7 +327,7 @@ function EtfStrategySection({
               <button
                 key={p}
                 onClick={() => onProfileChange(p)}
-                className={`relative flex flex-col items-center gap-0.5 rounded-xl border-2 px-1.5 py-2 text-center transition-all sm:gap-1 sm:px-3 sm:py-3 ${
+                className={`relative flex flex-col items-center gap-0.5 rounded-xl border-2 px-1.5 pt-3.5 pb-2 text-center transition-all sm:gap-1 sm:px-3 sm:py-3 ${
                   isSelected
                     ? `${c.bgColor} ${c.borderColor} ${c.color}`
                     : "border-muted bg-muted/20 text-muted-foreground hover:border-muted-foreground/30 hover:bg-muted/40"
@@ -342,19 +340,25 @@ function EtfStrategySection({
                 )}
                 <c.Icon className="h-4 w-4 sm:h-5 sm:w-5" />
                 <span className="text-[11px] font-semibold sm:text-sm">{c.label}</span>
-                <span className="text-[9px] opacity-80 sm:text-xs">
-                  {isSelected
-                    ? `${Math.round(strategy.expectedReturnMin * 100)}–${Math.round(strategy.expectedReturnMax * 100)}%/an`
-                    : `${c.returnMin}–${c.returnMax}%/an`}
-                </span>
                 <span className="hidden text-[10px] opacity-60 sm:block">{c.desc}</span>
               </button>
             );
           })}
         </div>
 
+        <p className="text-sm pt-2">
+          Rendement estimé à long terme :{" "}
+          <span className="font-semibold">
+            {Math.round(strategy.expectedReturnMin * 100)} à {Math.round(strategy.expectedReturnMax * 100)} %/an
+          </span>
+          , frais des fonds déduits.{" "}
+          <span className="text-muted-foreground">
+            C&apos;est une moyenne historique, pas une promesse : les trois répartitions sont 100 % en actions et peuvent baisser fortement.
+          </span>
+        </p>
+
         {/* Rationale */}
-        <p className="text-sm text-muted-foreground pt-2">{strategy.rationale}</p>
+        <p className="text-sm text-muted-foreground">{strategy.rationale}</p>
 
         {strategy.simplify && (
           <p className="text-xs text-amber-600 font-medium">
