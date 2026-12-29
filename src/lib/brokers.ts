@@ -8,7 +8,7 @@
  * Les exports sync (ALL_BROKERS, etc.) servent aux composants client.
  */
 
-import { PEA_BROKERS, type PeaBroker, type FeeModel } from "@/data/pea-brokers";
+import { PEA_BROKERS, type PeaBroker, type FeeModel } from "../data/pea-brokers.ts";
 import type { BrokerId } from "@/types/broker";
 import type { ExtractedFees, Confidence } from "./broker-fee-extractor";
 import type { ExtractedPartnerships } from "./broker-partnership-extractor";
