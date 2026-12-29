@@ -99,31 +99,46 @@ function extractNum(html: string, pattern: RegExp): number | undefined {
 
 const extractIsin = (html: string) => html.match(/"fv_code_isin":"([A-Z0-9]{12})_/)?.[1];
 
-/** Symbole Euronext Paris, avec ou sans suffixe de place : CW8, CW8.PA */
-export const isTicker = (ticker: string) => /^[A-Z0-9]{2,6}(\.[A-Z]{1,3})?$/i.test(ticker);
+/**
+ * Symbole Euronext Paris d'une route publique : cw8 et CW8.PA → CW8. null : invalide.
+ * Une seule écriture par fiche, sinon chaque variante contournerait les caches.
+ */
+export function cleanTicker(ticker: string): string | null {
+  return ticker.toUpperCase().match(/^([A-Z0-9]{2,6})(\.[A-Z]{1,3})?$/)?.[1] ?? null;
+}
 
-/** Bien au-dessus d'un usage normal (une douzaine de fiches par ouverture) */
-const MAX_READS_PER_MINUTE = 60;
-let reads = { minute: 0, count: 0 };
+/** Une ouverture de l'app lit une douzaine de fiches */
+const MAX_READS_PER_CLIENT = 30;
+const MAX_READS = 60;
+let reads = { minute: 0, total: 0, byClient: new Map<string, number>() };
 
 /**
  * À demander avant de lire une fiche pour une route publique : sans plafond, une boucle
  * d'appels ferait bloquer le serveur par Boursorama, et plus personne n'aurait de cours.
+ * Le plafond par visiteur évite qu'un seul prenne la part des autres.
  */
-export function mayReadPage(): boolean {
+export function mayReadPage(client: string): boolean {
   const minute = Math.floor(Date.now() / 60_000);
-  if (reads.minute !== minute) reads = { minute, count: 0 };
-  return ++reads.count <= MAX_READS_PER_MINUTE;
+  if (reads.minute !== minute) reads = { minute, total: 0, byClient: new Map() };
+  const mine = reads.byClient.get(client) ?? 0;
+  if (reads.total >= MAX_READS || mine >= MAX_READS_PER_CLIENT) return false;
+  reads.total++;
+  reads.byClient.set(client, mine + 1);
+  return true;
 }
+
+/** Adresse du visiteur. Vercel remplace cet en-tête : il ne peut pas être falsifié. */
+export const clientOf = (request: Request): string =>
+  request.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
 
 const LIVE_MS = 45 * 1000;
 const liveQuotes = new Map<string, { at: number; quote: Promise<LiveQuote | null> }>();
 
 /** Cours Euronext en temps réel, lu au plus toutes les 45 s par titre. null : fiche illisible ou trop de lectures. */
-export function getLiveQuote(ticker: string): Promise<LiveQuote | null> {
+export function getLiveQuote(ticker: string, client: string): Promise<LiveQuote | null> {
   const known = liveQuotes.get(ticker);
   if (known && Date.now() - known.at < LIVE_MS) return known.quote;
-  if (!mayReadPage()) return known?.quote ?? Promise.resolve(null);
+  if (!mayReadPage(client)) return known?.quote ?? Promise.resolve(null);
 
   const quote = readLiveQuote(ticker).catch((error) => {
     console.warn(`[Boursobank] Cours en direct de ${ticker} :`, error);
