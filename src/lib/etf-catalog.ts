@@ -73,6 +73,9 @@ const g = globalThis as unknown as {
 // getCatalog() — point d'entrée unique
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Moins d'un jour, pour que la tâche quotidienne (/api/refresh) le trouve toujours périmé */
+export const MAX_AGE_S = 22 * 60 * 60;
+
 /**
  * La construction prend 45 s : le résultat est gardé dans le cache de données
  * de Next, commun à toutes les instances et conservé d'un déploiement à l'autre.
@@ -84,7 +87,7 @@ const g = globalThis as unknown as {
 const loadCatalog = unstable_cache(
   buildOnce.bind(null),
   ["etf-catalog-2"],
-  { revalidate: 24 * 60 * 60 },
+  { revalidate: MAX_AGE_S },
 );
 
 /** Une heure de pause après un échec : JustETF bloque ceux qui insistent. */

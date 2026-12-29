@@ -132,23 +132,24 @@ test("estime la valeur aux derniers cours, sans toucher aux titres sans cours r�
 test("ajoute un achat : prix de revient moyen, courtage compris", () => {
   const { positions } = snapshot("2026-01-05T20:00:00.000Z");
   const [world, emerging, added] = recordPurchases(positions, [
-    { isin: "IE0000000001", name: "Autre nom", quantity: 100, price: 7, fee: 5 },
-    { isin: "FR0000000003", name: "Nouveau", quantity: 10, price: 20, fee: 0 },
+    { isin: "IE0000000001", name: "Autre nom", quantity: 100, price: 7, quote: 7, fee: 5 },
+    { isin: "FR0000000003", name: "Nouveau", quantity: 10, price: 20, quote: 21, fee: 0 },
   ]);
   assert.equal(world.name, 'FONDS MONDE; PART "A"');
   assert.equal(world.quantity, 1300);
-  near(world.amount, 9100);
+  assert.equal(world.lastPrice, 6); // le cours reste celui du marché, pas le prix payé
+  near(world.amount, 7800);
   near(world.buyingPrice, (6000 + 705) / 1300);
-  near(world.gain, 9100 - 6705);
+  near(world.gain, 7800 - 6705);
   assert.equal(emerging, positions[1]);
   assert.deepEqual(added, {
     isin: "FR0000000003",
     name: "Nouveau",
     quantity: 10,
     buyingPrice: 20,
-    lastPrice: 20,
-    amount: 200,
-    gain: 0,
+    lastPrice: 21,
+    amount: 210,
+    gain: 10,
   });
 });
 

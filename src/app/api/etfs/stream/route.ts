@@ -8,8 +8,8 @@
  *   - { type: "error",    message: string }                           → erreur
  */
 
-import { getCachedEtfs, setCachedEtfs } from "@/lib/cache";
-import { rankingAgeMs } from "@/lib/etf-data";
+import { getCachedEtfs, runOnce, setCachedEtfs } from "@/lib/cache";
+import { getAllEtfsRanked, rankingAgeMs } from "@/lib/etf-data";
 import { getCatalog, etfNames, extractIssuer } from "@/lib/etf-catalog";
 import type { BaseCatalogEntry } from "@/lib/etf-catalog";
 import { fetchEtfQuote, fetchHistoricalPrices } from "@/lib/yahoo-finance";
@@ -135,6 +135,156 @@ function buildPartialEntry(raw: RawEtfData): EtfRankedEntry {
 
 const FRESH_MS = 10 * 60 * 1000;
 
+/** Relit les cours de tout le catalogue. `report` reçoit l'avancement et les ETF au fil de l'eau. */
+async function refreshRanking(report: (event: object) => void): Promise<EtfRankedEntry[]> {
+  // ── Phase 0 : chargement du catalogue ───────────────────────────────
+  report({
+    type: "status",
+    step: "catalog",
+    message: "Chargement du catalogue ETF éligibles PEA…",
+    progress: 2,
+  });
+
+  const catalog = await getCatalog();
+  const totalBatches = Math.ceil(catalog.length / BATCH_SIZE);
+  const allRaw: RawEtfData[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const allQuotes = new Map<string, Record<string, any> | null>();
+
+  report({
+    type: "status",
+    step: "quotes",
+    message: `Récupération des cours en temps réel — 0/${catalog.length} ETF…`,
+    progress: 5,
+    loaded: 0,
+    total: catalog.length,
+  });
+
+  // ── Phase 1 : récupération des cours + historiques ─────────────────
+  for (let i = 0; i < catalog.length; i += BATCH_SIZE) {
+    const batch = catalog.slice(i, i + BATCH_SIZE);
+    const batchIndex = Math.floor(i / BATCH_SIZE) + 1;
+
+    // Fetch quotes + historical prices in parallel for this batch
+    const batchResults = await Promise.all(
+      batch.map(async (base) => {
+        const [quote, prices] = await Promise.all([
+          fetchEtfQuote(base.yahooTicker).catch(() => null),
+          fetchHistoricalPrices(base.yahooTicker, 5).catch(
+            () => [] as PricePoint[]
+          ),
+        ]);
+        return {
+          base,
+          quote: quote as Record<string, never> | null,
+          prices,
+        };
+      })
+    );
+
+    // Build partial entries
+    const batchEntries: EtfRankedEntry[] = [];
+    for (const raw of batchResults) {
+      allRaw.push(raw);
+      allQuotes.set(raw.base.yahooTicker, raw.quote);
+      if (raw.quote || raw.prices.length > 0) {
+        batchEntries.push(buildPartialEntry(raw));
+      }
+    }
+
+    const loaded = Math.min(i + batch.length, catalog.length);
+    const progress = Math.round((loaded / catalog.length) * 80) + 5;
+    if (batchEntries.length > 0) {
+      report({
+        type: "batch",
+        step: "quotes",
+        etfs: batchEntries,
+        progress,
+        loaded,
+        total: catalog.length,
+        batchIndex,
+        totalBatches,
+      });
+    }
+
+    if (i + BATCH_SIZE < catalog.length) {
+      await delay(DELAY_MS);
+    }
+  }
+
+  // ── Phase 2 : résolution métadonnées (TER, encours, sources) ──────
+  report({
+    type: "status",
+    step: "metadata",
+    message: "Vérification des frais (TER) et encours depuis JustETF…",
+    progress: 88,
+  });
+
+  const resolvedMap = resolveAllMetadata({
+    catalog,
+    yahooQuotes: allQuotes,
+  });
+
+  // ── Phase 3 : scoring avec benchmarks dynamiques ──────────────────
+  report({
+    type: "status",
+    step: "scoring",
+    message: "Calcul des scores et classement des ETF…",
+    progress: 95,
+  });
+
+  const preScoredEntries: {
+    entry: EtfRankedEntry;
+    input: ScoringInput;
+  }[] = [];
+
+  for (const raw of allRaw) {
+    if (!raw.quote && raw.prices.length === 0) continue;
+
+    const entry = buildPartialEntry(raw);
+    const resolved = resolvedMap.get(raw.base.isin);
+    if (resolved) {
+      entry.ter = resolved.ter;
+      entry.aum = resolved.aum ?? entry.aum;
+      entry.dataSources = resolved.sources;
+    }
+
+    preScoredEntries.push({
+      entry,
+      input: {
+        ter: entry.ter,
+        return5y: entry.return5y,
+        return3y: entry.return3y,
+        return1y: entry.return1y,
+        aum: entry.aum,
+        sharpeRatio: entry.sharpeRatio,
+        maxDrawdown: entry.maxDrawdown,
+        leveraged: entry.leveraged,
+      },
+    });
+  }
+
+  const benchmarks = computeDynamicBenchmarks(
+    preScoredEntries.map((e) => e.input)
+  );
+
+  const finalEntries: EtfRankedEntry[] = preScoredEntries.map(
+    ({ entry, input }) => {
+      const { score, breakdown } = computeScore(input, benchmarks);
+      return { ...entry, score, scoreBreakdown: breakdown };
+    }
+  );
+
+  finalEntries.sort((a, b) => b.score - a.score);
+  finalEntries.forEach((e, i) => (e.rank = i + 1));
+
+  if (finalEntries.length < catalog.length * 0.8) {
+    throw new Error(`Cours reçus pour ${finalEntries.length}/${catalog.length} ETF seulement`);
+  }
+  setCachedEtfs(finalEntries);
+  return finalEntries;
+}
+
 export async function GET() {
   const cached = getCachedEtfs();
   // La mémoire peut contenir un classement calculé il y a des heures
@@ -163,152 +313,18 @@ export async function GET() {
   // Process in background, stream results
   (async () => {
     try {
-      // ── Phase 0 : chargement du catalogue ───────────────────────────────
-      await send({
-        type: "status",
-        step: "catalog",
-        message: "Chargement du catalogue ETF éligibles PEA…",
-        progress: 2,
-      });
-
-      const catalog = await getCatalog();
-      const totalBatches = Math.ceil(catalog.length / BATCH_SIZE);
-      const allRaw: RawEtfData[] = [];
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const allQuotes = new Map<string, Record<string, any> | null>();
-
-      await send({
-        type: "status",
-        step: "quotes",
-        message: `Récupération des cours en temps réel — 0/${catalog.length} ETF…`,
-        progress: 5,
-        loaded: 0,
-        total: catalog.length,
-      });
-
-      // ── Phase 1 : récupération des cours + historiques ─────────────────
-      for (let i = 0; i < catalog.length; i += BATCH_SIZE) {
-        const batch = catalog.slice(i, i + BATCH_SIZE);
-        const batchIndex = Math.floor(i / BATCH_SIZE) + 1;
-
-        // Fetch quotes + historical prices in parallel for this batch
-        const batchResults = await Promise.all(
-          batch.map(async (base) => {
-            const [quote, prices] = await Promise.all([
-              fetchEtfQuote(base.yahooTicker).catch(() => null),
-              fetchHistoricalPrices(base.yahooTicker, 5).catch(
-                () => [] as PricePoint[]
-              ),
-            ]);
-            return {
-              base,
-              quote: quote as Record<string, never> | null,
-              prices,
-            };
-          })
-        );
-
-        // Build partial entries
-        const batchEntries: EtfRankedEntry[] = [];
-        for (const raw of batchResults) {
-          allRaw.push(raw);
-          allQuotes.set(raw.base.yahooTicker, raw.quote);
-          if (raw.quote || raw.prices.length > 0) {
-            batchEntries.push(buildPartialEntry(raw));
-          }
-        }
-
-        const loaded = Math.min(i + batch.length, catalog.length);
-        const progress = Math.round((loaded / catalog.length) * 80) + 5;
-        if (batchEntries.length > 0) {
-          await send({
-            type: "batch",
-            step: "quotes",
-            etfs: batchEntries,
-            progress,
-            loaded,
-            total: catalog.length,
-            batchIndex,
-            totalBatches,
-          });
-        }
-
-        if (i + BATCH_SIZE < catalog.length) {
-          await delay(DELAY_MS);
-        }
-      }
-
-      // ── Phase 2 : résolution métadonnées (TER, encours, sources) ──────
-      await send({
-        type: "status",
-        step: "metadata",
-        message: "Vérification des frais (TER) et encours depuis JustETF…",
-        progress: 88,
-      });
-
-      const resolvedMap = resolveAllMetadata({
-        catalog,
-        yahooQuotes: allQuotes,
-      });
-
-      // ── Phase 3 : scoring avec benchmarks dynamiques ──────────────────
-      await send({
-        type: "status",
-        step: "scoring",
-        message: "Calcul des scores et classement des ETF…",
-        progress: 95,
-      });
-
-      const preScoredEntries: {
-        entry: EtfRankedEntry;
-        input: ScoringInput;
-      }[] = [];
-
-      for (const raw of allRaw) {
-        if (!raw.quote && raw.prices.length === 0) continue;
-
-        const entry = buildPartialEntry(raw);
-        const resolved = resolvedMap.get(raw.base.isin);
-        if (resolved) {
-          entry.ter = resolved.ter;
-          entry.aum = resolved.aum ?? entry.aum;
-          entry.dataSources = resolved.sources;
-        }
-
-        preScoredEntries.push({
-          entry,
-          input: {
-            ter: entry.ter,
-            return5y: entry.return5y,
-            return3y: entry.return3y,
-            return1y: entry.return1y,
-            aum: entry.aum,
-            sharpeRatio: entry.sharpeRatio,
-            maxDrawdown: entry.maxDrawdown,
-            leveraged: entry.leveraged,
-          },
-        });
-      }
-
-      const benchmarks = computeDynamicBenchmarks(
-        preScoredEntries.map((e) => e.input)
-      );
-
-      const finalEntries: EtfRankedEntry[] = preScoredEntries.map(
-        ({ entry, input }) => {
-          const { score, breakdown } = computeScore(input, benchmarks);
-          return { ...entry, score, scoreBreakdown: breakdown };
-        }
-      );
-
-      finalEntries.sort((a, b) => b.score - a.score);
-      finalEntries.forEach((e, i) => (e.rank = i + 1));
-
-      setCachedEtfs(finalEntries);
-      await send({ type: "complete", step: "complete", etfs: finalEntries, progress: 100 });
+      // Un seul calcul à la fois : les autres visiteurs attendent le même résultat
+      const etfs = await runOnce("stream", FRESH_MS, () => refreshRanking((event) => void send(event)));
+      await send({ type: "complete", step: "complete", etfs, progress: 100 });
     } catch (err) {
       console.error("[etfs/stream] Error:", err);
-      await send({ type: "error", message: "Erreur lors du chargement des données ETF." });
+      // Le dernier classement complet, avec sa date, vaut mieux qu'une page vide
+      const etfs = await getAllEtfsRanked().catch(() => []);
+      await send(
+        etfs.length > 0
+          ? { type: "complete", step: "complete", etfs, progress: 100 }
+          : { type: "error", message: "Erreur lors du chargement des données ETF." },
+      );
     } finally {
       try {
         await writer.close();

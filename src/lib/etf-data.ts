@@ -16,6 +16,7 @@ import {
   getCatalogState,
   etfNames,
   extractIssuer,
+  MAX_AGE_S,
   type BaseCatalogEntry,
   type CatalogState,
 } from "./etf-catalog";
@@ -85,7 +86,7 @@ export async function getAllEtfsRanked(): Promise<EtfRankedEntry[]> {
       })
       .then((entries) => {
         // Trop vieux, il est en cours de recalcul : le garder ici cacherait le nouveau
-        if (rankingAgeMs(entries) < RANKING_MAX_AGE_S * 1000) setCachedEtfs(entries);
+        if (rankingAgeMs(entries) < MAX_AGE_S * 1000) setCachedEtfs(entries);
         return entries;
       })
       .finally(() => {
@@ -94,9 +95,6 @@ export async function getAllEtfsRanked(): Promise<EtfRankedEntry[]> {
   }
   return g.__pendingRefresh;
 }
-
-/** Au-delà, le classement est recalculé en arrière-plan ; l'ancien reste servi. */
-const RANKING_MAX_AGE_S = 12 * 60 * 60;
 
 /** Infini si le classement est vide. */
 export function rankingAgeMs(entries: EtfRankedEntry[]): number {
@@ -131,7 +129,7 @@ function loadRanking(): Promise<EtfRankedEntry[]> {
   const load = unstable_cache(
     computeRankingOnce.bind(null, () => outsideCache(getCatalogState)),
     ["etf-ranking-2"],
-    { revalidate: RANKING_MAX_AGE_S },
+    { revalidate: MAX_AGE_S },
   );
   return load();
 }

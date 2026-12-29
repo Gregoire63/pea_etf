@@ -256,19 +256,6 @@ function Orders({
               quantity,
             }))}
           />
-          <RecordOrder
-            lines={orders.map(({ line: { etf }, quantity }) => ({
-              isin: etf.isin,
-              name: etf.name,
-              quantity,
-              price: etf.price,
-              free: etf.free,
-            }))}
-            budget={budget}
-            exportDate={exportDate}
-            onRecord={onRecord}
-            onRetry={onRetry}
-          />
         </>
       ) : (
         <p className="text-sm">
@@ -277,6 +264,19 @@ function Orders({
             : `Il faut au moins ${fmtAmount(Math.ceil(minBudget))} pour passer un ordre : BoursoBank demande ${MIN_ORDER} € minimum par achat. Gardez la somme pour le prochain versement.`}
         </p>
       )}
+      <RecordOrder
+        lines={orders.map(({ line: { etf }, quantity }) => ({
+          isin: etf.isin,
+          name: etf.name,
+          quantity,
+          price: etf.price,
+          free: etf.free,
+        }))}
+        budget={budget}
+        exportDate={exportDate}
+        onRecord={onRecord}
+        onRetry={onRetry}
+      />
       {rejected.length > 0 && (
         <p className="text-sm">
           À remplacer dans <a href="#cible" className="underline underline-offset-4">votre cible</a>{" "}

@@ -173,24 +173,32 @@ export interface Purchase {
   isin: string;
   name: string;
   quantity: number;
+  /** Prix payé pour une part */
   price: number;
+  /** Cours actuel, pour valoriser une ligne pas encore détenue */
+  quote: number;
   fee: number;
 }
 
-/** Positions après des achats, sans attendre le prochain export. Le courtage entre dans le prix de revient. */
+/**
+ * Positions après des achats, sans attendre le prochain export. Le prix payé et le courtage
+ * n'entrent que dans le prix de revient : la ligne garde son cours, sinon une faute de frappe
+ * fausserait la valeur de toutes les parts.
+ */
 export function recordPurchases(positions: PeaPosition[], purchases: Purchase[]): PeaPosition[] {
   const next = new Map(positions.map((p) => [p.isin, p]));
-  for (const { isin, name, quantity: bought, price, fee } of purchases) {
+  for (const { isin, name, quantity: bought, price, quote, fee } of purchases) {
     const held = next.get(isin);
     const quantity = (held?.quantity ?? 0) + bought;
     const cost = (held ? positionCost(held) : 0) + bought * price + fee;
-    const amount = quantity * price;
+    const lastPrice = held?.lastPrice ?? quote;
+    const amount = quantity * lastPrice;
     next.set(isin, {
       isin,
       name: held?.name ?? name,
       quantity,
       buyingPrice: cost / quantity,
-      lastPrice: price,
+      lastPrice,
       amount,
       gain: amount - cost,
     });

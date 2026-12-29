@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCatalog } from "@/lib/etf-catalog";
+import { getCatalogState } from "@/lib/etf-catalog";
 import { getAllEtfsRanked, rankingAgeMs } from "@/lib/etf-data";
 import { clearCache } from "@/lib/cache";
 
@@ -24,13 +24,13 @@ export async function POST(request: Request) {
 
   try {
     clearCache();
-    await getCatalog(); // lu ici, il est renouvelé jusqu'au bout même après la réponse
+    const { problem } = await getCatalogState(); // lu ici, il est renouvelé jusqu'au bout même après la réponse
     const etfs = await getAllEtfsRanked();
     const lastUpdated = etfs[0]?.lastUpdated ?? null;
 
-    if (rankingAgeMs(etfs) > TOO_OLD_MS) {
-      console.error(`[Refresh] Classement trop vieux : ${lastUpdated}`);
-      return NextResponse.json({ error: "Ranking is outdated", lastUpdated }, { status: 500 });
+    if (problem || rankingAgeMs(etfs) > TOO_OLD_MS) {
+      console.error(`[Refresh] ${problem ?? "Classement trop vieux"}, dernier : ${lastUpdated}`);
+      return NextResponse.json({ error: "Incomplete data", problem, lastUpdated }, { status: 500 });
     }
     return NextResponse.json({ success: true, count: etfs.length, lastUpdated });
   } catch (error) {
