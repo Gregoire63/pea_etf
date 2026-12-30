@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PEA_BROKERS } from "../data/pea-brokers.ts";
-import { estimateTradeFee, getBrokerById, getEffectiveMinOrder } from "./brokers.ts";
+import type { BrokerId } from "../types/broker.ts";
+import { estimateTradeFee, getBrokerById, getBrokers, getEffectiveMinOrder } from "./brokers.ts";
 
-const fee = (id: string, amount: number, orderIndex = 0) =>
+const fee = (id: BrokerId, amount: number, orderIndex = 0) =>
   estimateTradeFee(getBrokerById(id), amount, orderIndex);
 
 test("BoursoBank : 1,99 € jusqu'à 500 €, jamais plus de 0,50 % de l'ordre", () => {
@@ -52,4 +53,24 @@ test("aucune promotion n'était expirée à la date de vérification", () => {
       assert.ok(!p.validUntil || p.validUntil >= lastChecked, `${id} : ${p.description}`);
     }
   }
+});
+
+test("la liste affichée ne contient que les courtiers de pea-brokers.ts", async () => {
+  // Cache rempli par une ancienne version, qui y gardait des courtiers découverts
+  const fakeId: string = "plus-de-5-ans";
+  Object.assign(globalThis, {
+    __brokerDriftCache: {
+      timestamp: Date.now(),
+      data: {
+        driftMap: new Map(),
+        overrideMap: new Map(),
+        partnershipMap: new Map(),
+        discovery: { newBrokers: [{ brokerStub: { ...PEA_BROKERS[0], id: fakeId } }] },
+      },
+    },
+  });
+
+  const shown = await getBrokers();
+  assert.deepEqual(shown.map((b) => b.id), PEA_BROKERS.map((b) => b.id));
+  assert.throws(() => getBrokerById(fakeId as BrokerId), /Courtier inconnu/);
 });
