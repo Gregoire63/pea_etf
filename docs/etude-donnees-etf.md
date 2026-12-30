@@ -33,7 +33,7 @@ Affichage :     etf.ter * 100 = 85.00%   → BUG!
 
 ### 2.1 Yahoo Finance (existant — source primaire)
 
-- **Librairie** : `yahoo-finance2` (npm, v3.13.1)
+- **Librairie** : `yahoo-finance2` (npm, v4.0.6)
 - **Donnees** : Prix temps reel, historique (10 ans hebdo), AUM (netAssets/marketCap), TER (netExpenseRatio), volume, 52wk high/low
 - **Format TER** : Pourcentage (0.20 = 0.20%) — ATTENTION: pas en fraction!
 - **Fiabilite TER** : Moyenne — beaucoup d'ETF europeens n'ont pas de netExpenseRatio
