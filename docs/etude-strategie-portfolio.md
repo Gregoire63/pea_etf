@@ -266,7 +266,7 @@ Le Japon/Pacifique represente ~10% du MSCI World mais avec un potentiel de decor
 
 #### P6 — Rendements attendus statiques
 Les rendements etaient codes en dur (8-10%, 7-8%, 5-6%).
-→ **Corrige** : calcul dynamique depuis les performances reelles ponderees.
+→ **Corrige** : calcul depuis les fonds choisis (historique long par zone, voir 6.4).
 
 #### P7 — Benchmarks de scoring statiques
 Les bornes de normalisation etaient arbitraires.
@@ -290,7 +290,7 @@ getAllEtfsRanked()  ──→  EtfRankedEntry[]  (scores + returns reels)
                     │   ├── Trie par score descendant
                     │   └── Selectionne le meilleur ETF
                     │
-                    ├── Calcule rendement attendu = avg(return5y) - avg(TER)
+                    ├── Calcule rendement attendu = historique long par zone - TER (voir 6.4)
                     ├── Genere raisons avec donnees reelles (score, TER, perf, AUM)
                     └── Retourne PortfolioStrategy complete
 ```
@@ -313,14 +313,14 @@ Le scoring utilise des bornes calculees depuis les percentiles P10/P90 des donne
 - **P90 → worst** : les 10% pires definissent la borne basse
 - Si moins de 5 ETFs : fallback sur les bornes statiques de `constants.ts`
 
-### 6.4 Rendement attendu dynamique
+### 6.4 Rendement attendu
 
 ```
-rendement_attendu = SUM(allocation_i × return5y_i) − SUM(allocation_i × TER_i)
+rendement_attendu = SUM(allocation_i × (historique_long_i − TER_i))  ± 1 point
 ```
-- Fallback : `return3y` ou `return1y` si `return5y` absent
-- Plancher : taux sans risque (3%, OAT francaise)
-- Plafond : 15% (au-dela = irrealiste)
+- `historique_long_i` : rendement annuel de long terme de la zone (`CATEGORY_HISTORICAL_RETURNS`)
+- Les performances recentes (1, 3, 5 ans) ne comptent pas : une bonne periode ne dit rien des vingt annees suivantes
+- Les frais de courtage sont comptes dans la projection, pas ici
 
 ---
 
@@ -383,7 +383,7 @@ Suite a l'etude exhaustive documentee dans `docs/guide-expert-investissement-pea
 
 ### Strategie (`portfolio-strategy.ts`)
 - **ACC vs DIST** : bonus systematique pour ACC en phase de capitalisation (+3 pts dans le selecteur). DIST reserve aux slots de dividendes en profil defensif.
-- **Volatility drag** : rendement attendu calcule avec la formule `return - vol²/2` au lieu du rendement brut.
+- **Volatility drag** : poids ajustes avec la formule `return - vol²/2` au lieu du rendement brut.
 - **Raisons enrichies** : chaque ETF affiche son type ACC/DIST avec explication du choix.
 - **Correlations documentees** dans chaque slot (ex: "correlation ~0.65 avec les developpes").
 
