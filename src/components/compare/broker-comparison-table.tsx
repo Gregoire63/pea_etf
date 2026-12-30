@@ -43,6 +43,17 @@ import {
 // Formatage
 // ─────────────────────────────────────────────────────────────────────────────
 
+function fmtDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("fr-FR", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+/** Vérification la plus ancienne. Une gestion profilée vérifiée avant affiche sa propre date. */
+const OLDEST_CHECK = ALL_BROKERS.map((b) => b.lastChecked).sort()[0];
+
 function fmtEur(v: number): string {
   if (v === 0) return "0 €";
   return (
@@ -240,12 +251,7 @@ export function BrokerComparisonTable() {
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
-          Données mises à jour le{" "}
-          {new Date(liveBrokers[0].lastChecked).toLocaleDateString("fr-FR", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-          })}
+          Tarifs PEA vérifiés sur les sites officiels le {fmtDate(OLDEST_CHECK)}
           {isLive && (
             <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400">
               <Wifi className="h-2.5 w-2.5" />
@@ -670,7 +676,11 @@ function BrokerDetailPanel({ broker }: { broker: PeaBroker }) {
                   </span>
                 ))}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1">{broker.managedOption.detail}</p>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                {broker.managedOption.detail}
+                {broker.managedOption.lastChecked &&
+                  ` Offre vérifiée le ${fmtDate(broker.managedOption.lastChecked)}.`}
+              </p>
             </div>
           </div>
         </div>
@@ -679,8 +689,10 @@ function BrokerDetailPanel({ broker }: { broker: PeaBroker }) {
       {/* Sources */}
       {broker.sources.length > 0 && (
         <div className="mt-4 border-t pt-3">
-          <p className="text-[10px] text-muted-foreground">
-            <span className="font-medium">Sources :</span>{" "}
+          <p className="text-[10px] [overflow-wrap:anywhere] text-muted-foreground">
+            <span className="font-medium">
+              Vérifié le {fmtDate(broker.lastChecked)}. Sources :
+            </span>{" "}
             {broker.sources.join(" · ")}
           </p>
           <div className="mt-1 flex gap-2">

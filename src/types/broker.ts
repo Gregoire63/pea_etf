@@ -21,9 +21,7 @@ export type KnownBrokerId =
   | "lcl"
   | "credit-mutuel"
   | "caisse-epargne"
-  | "banque-populaire"
-  | "goodvest"
-  | "nalo";
+  | "banque-populaire";
 
 /**
  * Accepte les IDs connus + les IDs decouverts dynamiquement.

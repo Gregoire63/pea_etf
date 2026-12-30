@@ -64,7 +64,8 @@ const DISCOVERY_SOURCES = [
 // ---------------------------------------------------------------------------
 
 function getKnownBrokerSlugs(brokers: PeaBroker[]): Set<string> {
-  const slugs = new Set<string>();
+  // Goodvest et Nalo ne proposent pas de PEA (vérifié le 30/12/2026)
+  const slugs = new Set<string>(["goodvest", "nalo"]);
   for (const b of brokers) {
     slugs.add(normalize(b.name));
     slugs.add(normalize(b.id));

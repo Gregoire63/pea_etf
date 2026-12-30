@@ -281,21 +281,6 @@ const BROKER_SPECIFIC_PATTERNS: Record<string, RegExp[]> = {
     /bpce/gi,
     /droits?\s+de\s+garde/gi,
   ],
-  goodvest: [
-    /1[.,]60\s*%/gi,
-    /1[.,]90\s*%/gi,
-    /gestion\s+pilotée/gi,
-    /isr|responsable|durable|climat/gi,
-    /accord\s+de\s+paris/gi,
-    /300\s*€/gi,
-  ],
-  nalo: [
-    /1[.,]55\s*%/gi,
-    /1[.,]65\s*%/gi,
-    /gestion\s+(?:sous\s+)?mandat/gi,
-    /multi[- ]?projets?/gi,
-    /1\s*000\s*€\s*(?:min|minimum)/gi,
-  ],
 };
 
 /** Patterns spécifiques pour la détection de gestion profilée par courtier. */
@@ -388,12 +373,6 @@ const COMPARISON_URLS: Record<string, string[]> = {
   ],
   "banque-populaire": [
     "https://www.francetransactions.com/bourse/pea/pea-banque-populaire.html",
-  ],
-  goodvest: [
-    "https://avenuedesinvestisseurs.fr/avis-goodvest-investissement-responsable/",
-  ],
-  nalo: [
-    "https://avenuedesinvestisseurs.fr/avis-nalo-gestion-pilotee/",
   ],
 };
 

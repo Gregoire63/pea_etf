@@ -1,7 +1,7 @@
 /**
  * Couche d'accès aux données courtiers.
  *
- * Données de base : src/data/pea-brokers.ts (10 courtiers).
+ * Données de base : src/data/pea-brokers.ts.
  * Couche dynamique : auto-expiration des promotions + drift scraper (cache 24h).
  *
  * getBrokers() est le point d'entrée async recommandé pour les routes serveur.
@@ -384,8 +384,9 @@ function computeFee(model: FeeModel, amount: number, orderIndexInMonth: number):
     case "fixed":
       return model.amount;
     case "percentage": {
-      const fee = amount * model.rate;
-      return Math.round(Math.min(Math.max(fee, model.min ?? 0), model.max ?? Infinity) * 100) / 100;
+      const rate = model.bands?.find((b) => amount <= b.upTo)?.rate ?? model.rate;
+      const fee = Math.min(Math.max(amount * rate, model.min ?? 0), model.max ?? Infinity);
+      return Math.round(Math.min(fee, amount * (model.capRate ?? Infinity)) * 100) / 100;
     }
     case "tiered": {
       const cap = model.capRate ? Math.round(amount * model.capRate * 100) / 100 : Infinity;
@@ -396,7 +397,7 @@ function computeFee(model: FeeModel, amount: number, orderIndexInMonth: number):
       return model.tiers[model.tiers.length - 1].fee;
     }
     case "first_free_monthly": {
-      if (orderIndexInMonth === 0) return 0;
+      if (orderIndexInMonth === 0 && amount <= (model.upTo ?? Infinity)) return 0;
       return computeFee(model.afterFirst, amount, orderIndexInMonth);
     }
   }
