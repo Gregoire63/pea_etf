@@ -128,7 +128,7 @@ function loadRanking(): Promise<EtfRankedEntry[]> {
   const outsideCache = AsyncLocalStorage.snapshot();
   const load = unstable_cache(
     computeRankingOnce.bind(null, () => outsideCache(getCatalogState)),
-    ["etf-ranking-2"],
+    ["etf-ranking-3"],
     { revalidate: MAX_AGE_S },
   );
   return load();
