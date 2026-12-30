@@ -1,8 +1,5 @@
-/**
- * IDs des courtiers connus (hardcodes dans pea-brokers.ts).
- * Les courtiers decouverts dynamiquement utilisent des IDs string arbitraires.
- */
-export type KnownBrokerId =
+/** Courtiers de src/data/pea-brokers.ts, les seuls affichés. */
+export type BrokerId =
   | "trade-republic"
   | "xtb"
   | "interactive-brokers"
@@ -22,9 +19,3 @@ export type KnownBrokerId =
   | "credit-mutuel"
   | "caisse-epargne"
   | "banque-populaire";
-
-/**
- * Accepte les IDs connus + les IDs decouverts dynamiquement.
- * Utiliser KnownBrokerId quand on a besoin de type-checking strict.
- */
-export type BrokerId = KnownBrokerId | (string & {});

@@ -12,7 +12,6 @@ import { PEA_BROKERS, type PeaBroker, type FeeModel } from "../data/pea-brokers.
 import type { BrokerId } from "@/types/broker";
 import type { ExtractedFees, Confidence } from "./broker-fee-extractor";
 import type { ExtractedPartnerships } from "./broker-partnership-extractor";
-import type { BrokerDiscoveryResult } from "./broker-discovery";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Auto-expiration des promotions
@@ -80,7 +79,6 @@ interface ScraperResult {
   driftMap: Map<string, string[]>;
   overrideMap: Map<string, ExtractedFees>;
   partnershipMap: Map<string, ExtractedPartnerships>;
-  discovery: BrokerDiscoveryResult | null;
 }
 
 const g = globalThis as unknown as {
@@ -102,10 +100,10 @@ const DRIFT_CACHE_MS = 24 * 60 * 60 * 1000; // 24h
  * Les frais "medium"/"low" sont reportés dans driftWarnings sans modifier les données.
  */
 export async function getBrokers(): Promise<FreshBroker[]> {
-  const { driftMap, overrideMap, discovery } = await getScraperResult();
+  const { driftMap, overrideMap } = await getScraperResult();
   const now = new Date();
 
-  const results: FreshBroker[] = PROCESSED_BROKERS.map((broker) => {
+  return PROCESSED_BROKERS.map((broker) => {
     const lastChecked = new Date(broker.lastChecked);
     const daysSinceCheck = Math.floor(
       (now.getTime() - lastChecked.getTime()) / (1000 * 60 * 60 * 24),
@@ -129,27 +127,6 @@ export async function getBrokers(): Promise<FreshBroker[]> {
       },
     };
   });
-
-  // Merge discovered brokers (stubs) into the list
-  if (discovery?.newBrokers) {
-    const knownIds = new Set(PROCESSED_BROKERS.map((b) => b.id));
-    for (const db of discovery.newBrokers) {
-      if (db.brokerStub && !knownIds.has(db.brokerStub.id)) {
-        knownIds.add(db.brokerStub.id);
-        results.push({
-          ...db.brokerStub,
-          freshness: {
-            daysSinceCheck: 0,
-            stale: false,
-            driftWarnings: ["Courtier decouvert automatiquement — donnees partielles"],
-            overrides: [],
-          },
-        });
-      }
-    }
-  }
-
-  return results;
 }
 
 async function getScraperResult(): Promise<ScraperResult> {
@@ -234,16 +211,7 @@ async function runDriftScraper(): Promise<ScraperResult> {
     console.error("[Brokers] Drift scraper échoué :", error);
   }
 
-  // ── Broker discovery (run in parallel, non-blocking) ──
-  let discovery: BrokerDiscoveryResult | null = null;
-  try {
-    const { discoverNewPeaBrokers } = await import("./broker-discovery");
-    discovery = await discoverNewPeaBrokers(PEA_BROKERS);
-  } catch (error) {
-    console.error("[Brokers] Broker discovery échoué :", error);
-  }
-
-  const scraperResult: ScraperResult = { driftMap, overrideMap, partnershipMap, discovery };
+  const scraperResult: ScraperResult = { driftMap, overrideMap, partnershipMap };
   g.__brokerDriftCache = { data: scraperResult, timestamp: Date.now() };
   return scraperResult;
 }
@@ -357,14 +325,6 @@ function applyOverrides(
 export function getBrokerById(id: BrokerId): PeaBroker {
   const broker = PROCESSED_BROKERS.find((b) => b.id === id);
   if (!broker) {
-    // Check discovered brokers from cache
-    const cached = g.__brokerDriftCache;
-    if (cached?.data.discovery?.newBrokers) {
-      const discovered = cached.data.discovery.newBrokers.find(
-        (db) => db.brokerStub?.id === id,
-      );
-      if (discovered?.brokerStub) return discovered.brokerStub;
-    }
     throw new Error(`Courtier inconnu : ${id}`);
   }
   return broker;
@@ -492,15 +452,6 @@ export function estimateManagedFeeRate(broker: PeaBroker): number {
 export async function getScrapedPartnerships(): Promise<Map<string, ExtractedPartnerships>> {
   const result = await getScraperResult();
   return result.partnershipMap;
-}
-
-/**
- * Retourne les résultats de la découverte de nouveaux courtiers PEA.
- * null si la découverte n'a pas encore tourné ou a échoué.
- */
-export async function getBrokerDiscoveryResult(): Promise<BrokerDiscoveryResult | null> {
-  const result = await getScraperResult();
-  return result.discovery;
 }
 
 /**
