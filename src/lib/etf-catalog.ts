@@ -82,11 +82,12 @@ export const MAX_AGE_S = 22 * 60 * 60;
  *
  * bind() : la clé du cache contient le code compilé de la fonction, différent
  * dans chaque page. Une fonction liée donne toujours la même clé. Changer le
- * numéro si la forme des données change.
+ * numéro si la forme des données ou leur calcul change (ici et dans etf-data.ts) :
+ * sinon les anciennes valeurs restent en ligne jusqu'à deux jours.
  */
 const loadCatalog = unstable_cache(
   buildOnce.bind(null),
-  ["etf-catalog-2"],
+  ["etf-catalog-3"],
   { revalidate: MAX_AGE_S },
 );
 
